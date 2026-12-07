@@ -1,0 +1,2529 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cara a Cara Online — Duelo de Adivinhação</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brandRed: '#E11D48',
+            brandBlue: '#2563EB',
+            brandAmber: '#F59E0B',
+            surface: '#0F172A',
+            cardBg: '#1E293B'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top left, #1e293b 0%, #0f172a 55%, #090d16 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* 3D Tile Flip Animation (Cara a Cara Estrela plastic hinge feel) */
+    .tile-perspective {
+      perspective: 900px;
+    }
+    .tile-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-origin: bottom center;
+      transition: transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s ease, filter 0.25s ease;
+      transform-style: preserve-3d;
+    }
+    .tile-card.eliminated .tile-inner {
+      transform: rotateX(68deg) scale(0.94);
+      opacity: 0.34;
+      filter: grayscale(0.85) brightness(0.65);
+    }
+    .tile-card.guess-mode:not(.eliminated) {
+      animation: pulseGuess 1.4s infinite ease-in-out;
+    }
+    @keyframes pulseGuess {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.7), 0 8px 20px rgba(245, 158, 11, 0.25); }
+      50% { box-shadow: 0 0 0 4px rgba(251, 191, 36, 1), 0 10px 26px rgba(245, 158, 11, 0.45); }
+    }
+
+    /* Floating Emoji Animation */
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(0.7); opacity: 0; }
+      20% { transform: translateY(-16px) scale(1.2); opacity: 1; }
+      100% { transform: translateY(-90px) scale(1); opacity: 0; }
+    }
+    .floating-emoji {
+      position: fixed;
+      bottom: 90px;
+      right: 32px;
+      font-size: 2.5rem;
+      pointer-events: none;
+      z-index: 80;
+      animation: floatUp 1.6s ease-out forwards;
+    }
+
+    /* Subtle custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+
+    .glass-panel {
+      background: rgba(30, 41, 59, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-500/30 selection:text-white">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="sticky top-0 z-40 glass-panel border-b border-slate-700/60">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <button id="btn-home-logo" class="flex items-center gap-2.5 text-left group focus:outline-none">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 via-amber-500 to-blue-600 flex items-center justify-center shadow-lg shadow-rose-500/20 group-hover:scale-105 transition-transform">
+          <i data-lucide="users" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="leading-tight">
+          <div class="font-extrabold text-sm sm:text-base tracking-tight text-white flex items-center gap-1.5">
+            CARA A CARA <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-400/30">Online</span>
+          </div>
+          <div class="text-[11px] text-slate-400 hidden sm:block">Duelo Clássico &amp; Salas Privadas</div>
+        </div>
+      </button>
+
+      <div id="header-room-pill" class="hidden items-center gap-2 px-3 py-1 rounded-full bg-slate-800/90 border border-slate-700 text-xs font-semibold">
+        <span id="header-conn-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="text-slate-300">Sala:</span>
+        <span id="header-room-code" class="font-mono font-bold text-amber-300 tracking-wider">----</span>
+        <button id="btn-copy-header-code" class="text-slate-400 hover:text-white transition-colors" title="Copiar código da sala">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="btn-rules" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition-colors">
+          <i data-lucide="book-open" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span class="hidden sm:inline">Regras</span>
+        </button>
+        <button id="btn-sound-toggle" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors" title="Alternar som">
+          <i id="icon-sound" data-lucide="volume-2" class="w-4 h-4 text-emerald-400"></i>
+        </button>
+        <button id="btn-leave-match" class="hidden px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold items-center gap-1.5 border border-rose-500/30 transition-colors">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Sair</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed top-16 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- MAIN CONTAINER -->
+  <main class="max-w-7xl mx-auto px-3 sm:px-5 py-5">
+
+    <!-- ==================== VIEW 1: LOBBY ==================== -->
+    <section id="view-lobby" class="space-y-6">
+      <!-- Hero Banner -->
+      <div class="relative overflow-hidden rounded-3xl glass-panel p-5 sm:p-8 border border-slate-700/80 shadow-2xl">
+        <div class="absolute -top-24 -right-24 w-72 h-72 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-24 -left-24 w-72 h-72 bg-rose-600/20 rounded-full blur-3xl pointer-events-none"></div>
+
+        <div class="relative z-10 grid lg:grid-cols-12 gap-6 items-center">
+          <div class="lg:col-span-7 space-y-4">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-bold">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              Inspirado no Cara a Cara Estrela &amp; Guess Hero
+            </div>
+            <h1 class="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight">
+              Descubra o personagem secreto <span class="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-blue-400">antes do seu amigo!</span>
+            </h1>
+            <p class="text-slate-300 text-sm sm:text-base max-w-2xl leading-relaxed">
+              Crie uma sala privada em segundos, envie o código para seu amigo e jogue online em tempo real com chat, reações e tabuleiro interativo — ou desafie a IA inteligente e o modo Passar o Aparelho.
+            </p>
+
+            <!-- Player Profile & Quick Settings -->
+            <div class="grid sm:grid-cols-3 gap-3 pt-1">
+              <div>
+                <label for="input-player-name" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Seu Apelido</label>
+                <input id="input-player-name" type="text" maxlength="18" placeholder="Ex: Jogador 1" value="Jogador 1"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-blue-500 transition-colors" />
+              </div>
+              <div>
+                <label for="select-deck" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Baralho Temático</label>
+                <select id="select-deck" class="w-full px-3 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-blue-500">
+                  <option value="classic">Clássico (24 Personagens)</option>
+                  <option value="animals">Reino Animal (24 Animais)</option>
+                </select>
+              </div>
+              <div>
+                <label for="select-series" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Formato da Série</label>
+                <select id="select-series" class="w-full px-3 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-blue-500">
+                  <option value="1">Partida Única</option>
+                  <option value="3">Melhor de 3</option>
+                  <option value="5">Melhor de 5 (Estrela)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-4 pt-1">
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm text-slate-300">
+                <input id="toggle-estrela-rule" type="checkbox" checked class="w-4 h-4 rounded accent-amber-500" />
+                <span><strong>Regra Estrela:</strong> proibir pergunta de gênero na 1ª rodada</span>
+              </label>
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm text-slate-300">
+                <input id="toggle-auto-assist" type="checkbox" class="w-4 h-4 rounded accent-blue-500" />
+                <span>Botão de auto-eliminar cartas</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Decorative Preview Grid of 6 Sample Cards -->
+          <div class="lg:col-span-5 hidden sm:block">
+            <div class="p-4 rounded-2xl bg-slate-900/75 border border-slate-700/70 shadow-inner">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-400" id="lobby-preview-title">Prévia do Baralho Clássico</span>
+                <span class="text-xs font-bold text-amber-400">24 cartas únicas</span>
+              </div>
+              <div id="lobby-preview-grid" class="grid grid-cols-3 gap-2.5"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Modes Grid -->
+      <div class="grid md:grid-cols-3 gap-4">
+        <!-- Mode 1: Online Room -->
+        <div class="rounded-2xl glass-panel p-5 border-2 border-blue-500/40 flex flex-col justify-between space-y-4 relative overflow-hidden">
+          <div class="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-[10px] font-bold uppercase">Online P2P</div>
+          <div class="space-y-2">
+            <div class="w-11 h-11 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400">
+              <i data-lucide="globe" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-extrabold text-white">Sala Privada Online</h2>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Crie uma sala com código exclusivo e envie para seu amigo entrar de outro aparelho ou outra aba. Inclui chat ao vivo e reações.
+            </p>
+          </div>
+          <div class="space-y-2.5 pt-1">
+            <button id="btn-create-room" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition-all">
+              <i data-lucide="plus-circle" class="w-4 h-4"></i>
+              Criar Nova Sala
+            </button>
+            <div class="flex gap-2">
+              <input id="input-join-code" type="text" maxlength="10" placeholder="Código (ex: CARA4821)"
+                class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-mono uppercase font-bold placeholder:font-sans placeholder:normal-case placeholder:text-slate-500 focus:outline-none focus:border-blue-500" />
+              <button id="btn-join-room" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs transition-colors shrink-0">
+                Entrar
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode 2: Vs AI -->
+        <div class="rounded-2xl glass-panel p-5 border border-slate-700/80 flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="w-11 h-11 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+              <i data-lucide="bot" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-extrabold text-white">Duelo contra a IA</h2>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Treine suas deduções contra um bot estratégico que elimina cartas em tempo real. No modo Difícil, a IA usa cálculo de entropia!
+            </p>
+          </div>
+          <div class="space-y-2.5 pt-1">
+            <div class="grid grid-cols-3 gap-1.5" id="ai-diff-group">
+              <button data-diff="easy" class="ai-diff-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-400 hover:text-white transition-colors">Fácil</button>
+              <button data-diff="medium" class="ai-diff-btn py-1.5 rounded-lg text-xs font-bold border border-amber-400/60 bg-amber-500/20 text-amber-300 transition-colors">Médio</button>
+              <button data-diff="hard" class="ai-diff-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-400 hover:text-white transition-colors">Difícil</button>
+            </div>
+            <button id="btn-start-ai" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all">
+              <i data-lucide="play" class="w-4 h-4"></i>
+              Jogar contra IA
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode 3: 2 Players Pass & Play -->
+        <div class="rounded-2xl glass-panel p-5 border border-slate-700/80 flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="w-11 h-11 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400">
+              <i data-lucide="smartphone" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-extrabold text-white">2 Jogadores (Local)</h2>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Jogue frente a frente no mesmo aparelho! Uma tela de privacidade protege o tabuleiro e a carta secreta entre cada turno.
+            </p>
+          </div>
+          <div class="space-y-2.5 pt-1">
+            <input id="input-p2-name" type="text" maxlength="18" placeholder="Nome do Jogador 2" value="Jogador 2"
+              class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-semibold focus:outline-none focus:border-rose-500" />
+            <button id="btn-start-local" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-bold text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition-all">
+              <i data-lucide="swords" class="w-4 h-4"></i>
+              Passar o Aparelho
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Player Lifetime Stats Bar -->
+      <div class="rounded-2xl glass-panel px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300">
+        <div class="flex items-center gap-2 font-bold text-white">
+          <i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i>
+          Seu Histórico Local
+        </div>
+        <div class="flex flex-wrap items-center gap-5">
+          <span>Partidas: <strong id="stat-games" class="text-white">0</strong></span>
+          <span>Vitórias: <strong id="stat-wins" class="text-emerald-400">0</strong></span>
+          <span>Taxa de Vitória: <strong id="stat-winrate" class="text-blue-400">0%</strong></span>
+          <span>Sequência Atual: <strong id="stat-streak" class="text-amber-400">0</strong></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: ONLINE ROOM WAITING ==================== -->
+    <section id="view-waiting" class="hidden max-w-xl mx-auto">
+      <div class="rounded-3xl glass-panel p-6 sm:p-8 border border-slate-700 text-center space-y-5 shadow-2xl">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center">
+          <i data-lucide="radio" class="w-8 h-8 text-blue-400 animate-pulse"></i>
+        </div>
+        <div class="space-y-1">
+          <h2 id="waiting-title" class="text-2xl font-black text-white">Sala Criada!</h2>
+          <p id="waiting-subtitle" class="text-sm text-slate-300">Compartilhe o código abaixo com seu amigo para começar o duelo.</p>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-700 space-y-2">
+          <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Código da Sala</div>
+          <div class="flex items-center justify-center gap-3">
+            <span id="waiting-room-code" class="text-3xl sm:text-4xl font-mono font-black tracking-widest text-amber-300">CARA0000</span>
+            <button id="btn-copy-waiting-code" class="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white transition-colors" title="Copiar código">
+              <i data-lucide="copy" class="w-5 h-5"></i>
+            </button>
+          </div>
+          <div class="pt-1">
+            <button id="btn-copy-invite-link" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-colors">
+              <i data-lucide="link" class="w-3.5 h-3.5"></i>
+              Copiar Link de Convite Direto
+            </button>
+          </div>
+          <div id="waiting-status-badge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 text-xs font-semibold text-blue-300 mt-1">
+            <span class="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span>
+            Aguardando o amigo se conectar...
+          </div>
+        </div>
+
+        <div class="text-xs text-slate-400 bg-slate-900/50 rounded-xl p-3 text-left space-y-1 border border-slate-800">
+          <div class="font-bold text-slate-200 flex items-center gap-1.5">
+            <i data-lucide="info" class="w-3.5 h-3.5 text-blue-400"></i>
+            Como jogar online ou testar agora:
+          </div>
+          <p>• Envie o código acima para seu amigo abrir este mesmo jogo e clicar em <strong>Entrar</strong>.</p>
+          <p>• Para testar sozinho no mesmo navegador, abra uma segunda aba e digite este código.</p>
+        </div>
+
+        <div id="waiting-fallback-box" class="hidden p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs text-left space-y-2">
+          <div class="font-bold flex items-center gap-1.5">
+            <i data-lucide="wifi-off" class="w-4 h-4 text-amber-400"></i>
+            Servidor P2P indisponível neste ambiente de pré-visualização
+          </div>
+          <p class="text-amber-100/80">
+            A conexão direta entre duas abas do mesmo navegador continua ativa! Para jogar em dispositivos diferentes pela internet, baixe ou hospede este arquivo HTML. Você também pode jogar agora mesmo contra a IA ou no modo 2 Jogadores Local.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap justify-center gap-3 pt-1">
+          <button id="btn-cancel-waiting" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm border border-slate-700 transition-colors">
+            Voltar ao Lobby
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: GAMEPLAY ==================== -->
+    <section id="view-game" class="hidden space-y-4">
+
+      <!-- TOP MATCH HUD -->
+      <div class="rounded-2xl glass-panel p-3 sm:p-4 border border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
+        <!-- Scoreboard -->
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-700">
+            <div class="text-right">
+              <div id="hud-p1-name" class="text-xs font-bold text-blue-300 leading-none">Você</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Azul</div>
+            </div>
+            <span id="hud-p1-score" class="text-xl font-black text-white px-1.5">0</span>
+            <span class="text-slate-500 font-bold text-xs">×</span>
+            <span id="hud-p2-score" class="text-xl font-black text-white px-1.5">0</span>
+            <div class="text-left">
+              <div id="hud-p2-name" class="text-xs font-bold text-rose-300 leading-none">Rival</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">Vermelho</div>
+            </div>
+          </div>
+          <div class="hidden md:block text-xs text-slate-400 font-semibold">
+            Rodada <span id="hud-round-num" class="text-white font-bold">1</span>
+            <span id="hud-series-label" class="text-slate-500">• Única</span>
+          </div>
+        </div>
+
+        <!-- Turn Status Banner -->
+        <div id="turn-banner" class="px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold tracking-wide flex items-center gap-2 bg-blue-600/20 text-blue-300 border border-blue-500/40">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span id="turn-banner-text">Escolha seu personagem secreto!</span>
+        </div>
+
+        <!-- Opponent Board Progress + Secret Card Trigger -->
+        <div class="flex items-center gap-3">
+          <div class="hidden sm:flex items-center gap-2 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-700" title="Cartas restantes no tabuleiro do adversário">
+            <div id="opp-mini-dots" class="grid grid-cols-6 gap-0.5 w-12"></div>
+            <div class="text-[11px] leading-tight">
+              <div class="text-slate-400">Rival</div>
+              <div class="font-extrabold text-white"><span id="hud-opp-remaining">24</span>/24</div>
+            </div>
+          </div>
+
+          <button id="btn-my-secret-pill" class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/50 transition-colors" title="Ver sua carta secreta">
+            <div id="hud-secret-thumb" class="w-8 h-8 rounded-lg bg-slate-800 overflow-hidden flex items-center justify-center text-amber-400 font-black text-sm">?</div>
+            <div class="text-left leading-tight">
+              <div class="text-[10px] uppercase font-bold text-amber-400">Sua Carta</div>
+              <div id="hud-secret-name" class="text-xs font-extrabold text-white">Escolher...</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- PHASE 1 BANNER: SECRET CHARACTER SELECTION -->
+      <div id="pick-phase-banner" class="hidden rounded-2xl bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-rose-500/20 border border-amber-400/40 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-300 shrink-0">
+            <i data-lucide="eye-off" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-extrabold text-white text-sm sm:text-base" id="pick-phase-title">Escolha seu Personagem Secreto</h3>
+            <p class="text-xs text-amber-100/80" id="pick-phase-desc">Clique em qualquer carta do tabuleiro abaixo para defini-la como o mistério que o adversário deverá descobrir.</p>
+          </div>
+        </div>
+        <button id="btn-random-secret" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition-colors shadow-md">
+          <i data-lucide="shuffle" class="w-4 h-4"></i>
+          Sortear Aleatório
+        </button>
+      </div>
+
+      <!-- MAIN PLAY AREA: BOARD (LEFT) + CONTROL PANEL (RIGHT) -->
+      <div class="grid lg:grid-cols-12 gap-4 items-start">
+
+        <!-- LEFT: 24-CARD INTERACTIVE BOARD -->
+        <div class="lg:col-span-8 space-y-3">
+          <!-- Board Toolbar -->
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-slate-300">
+                Seu Tabuleiro: <strong id="board-remaining-count" class="text-emerald-400 text-sm">24</strong><span class="text-slate-500">/24 em pé</span>
+              </span>
+              <span id="guess-mode-chip" class="hidden px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black uppercase animate-pulse">
+                Modo Palpite Ativo — Clique no suspeito!
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-auto-eliminate" class="hidden px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold flex items-center gap-1 transition-colors" title="Abaixar automaticamente as cartas que não combinam com a última resposta">
+                <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                Auto-Eliminar
+              </button>
+              <button id="btn-undo-flip" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 transition-colors" title="Desfazer última carta abaixada">
+                <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                Desfazer
+              </button>
+              <button id="btn-reset-board" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 transition-colors" title="Levantar todas as cartas">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                Levantar Todas
+              </button>
+            </div>
+          </div>
+
+          <!-- 24-Tile Grid -->
+          <div id="board-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 sm:gap-2.5 p-2.5 sm:p-3 rounded-2xl bg-slate-900/70 border border-slate-700/80 shadow-inner">
+            <!-- Tiles injected via JS -->
+          </div>
+        </div>
+
+        <!-- RIGHT: QUESTIONS, ANSWER & CHAT PANEL -->
+        <div class="lg:col-span-4 space-y-3">
+          <div class="rounded-2xl glass-panel border border-slate-700/80 overflow-hidden flex flex-col">
+            <!-- Panel Tabs -->
+            <div class="grid grid-cols-2 border-b border-slate-700/80 bg-slate-900/60">
+              <button id="tab-btn-actions" class="py-2.5 text-xs font-extrabold uppercase tracking-wider text-blue-400 border-b-2 border-blue-500 flex items-center justify-center gap-1.5">
+                <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
+                Ações &amp; Perguntas
+              </button>
+              <button id="tab-btn-log" class="py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-400 hover:text-slate-200 border-b-2 border-transparent flex items-center justify-center gap-1.5 relative">
+                <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
+                Histórico &amp; Chat
+                <span id="chat-unread-dot" class="hidden w-2 h-2 rounded-full bg-rose-500"></span>
+              </button>
+            </div>
+
+            <!-- TAB 1: ACTIONS & QUESTIONS -->
+            <div id="tab-panel-actions" class="p-4 space-y-4">
+
+              <!-- STATE A: Waiting / Selecting Secret -->
+              <div id="action-state-waiting" class="py-6 text-center space-y-2">
+                <div class="w-12 h-12 mx-auto rounded-full bg-slate-800 flex items-center justify-center text-blue-400">
+                  <i data-lucide="clock" class="w-6 h-6 animate-pulse"></i>
+                </div>
+                <p id="action-waiting-msg" class="text-sm font-bold text-slate-200">Aguardando jogada...</p>
+                <p class="text-xs text-slate-400">Você já pode clicar nas cartas do seu tabuleiro para analisar os suspeitos.</p>
+              </div>
+
+              <!-- STATE B: Answering Opponent's Question -->
+              <div id="action-state-answer" class="hidden space-y-3">
+                <div class="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 space-y-1.5">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                    <i data-lucide="message-circle-question" class="w-3.5 h-3.5"></i>
+                    Pergunta do Adversário
+                  </div>
+                  <p id="incoming-question-text" class="text-base font-extrabold text-white">"Ele usa óculos?"</p>
+                </div>
+
+                <!-- Helpful reminder of your secret card -->
+                <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-900/80 border border-slate-700">
+                  <div id="answer-secret-art" class="w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-slate-800"></div>
+                  <div class="min-w-0">
+                    <div class="text-[10px] font-bold uppercase text-amber-400">Seu Personagem</div>
+                    <div id="answer-secret-name" class="text-sm font-extrabold text-white truncate">---</div>
+                    <div id="answer-trait-hint" class="text-[11px] text-slate-400"></div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                  <button id="btn-answer-yes" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    SIM!
+                  </button>
+                  <button id="btn-answer-no" class="py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-1.5 transition-all">
+                    <i data-lucide="x-circle" class="w-4 h-4"></i>
+                    NÃO!
+                  </button>
+                </div>
+              </div>
+
+              <!-- STATE C: Your Turn to Ask -->
+              <div id="action-state-ask" class="hidden space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-extrabold uppercase tracking-wider text-blue-300">Faça sua Pergunta</span>
+                  <span id="estrela-rule-warning" class="hidden text-[10px] font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full border border-amber-500/30">
+                    1ª Rodada: sem gênero
+                  </span>
+                </div>
+
+                <!-- Category Filter Pills -->
+                <div id="question-categories" class="flex flex-wrap gap-1.5"></div>
+
+                <!-- Preset Questions List -->
+                <div id="preset-questions-list" class="max-h-56 overflow-y-auto space-y-1.5 pr-1"></div>
+
+                <!-- Custom Free-Text Question (Online & Local modes) -->
+                <div id="custom-question-box" class="pt-2 border-t border-slate-700/70 space-y-1.5">
+                  <label for="input-custom-question" class="text-[11px] font-bold text-slate-400">Ou digite uma pergunta livre (Sim/Não):</label>
+                  <div class="flex gap-1.5">
+                    <input id="input-custom-question" type="text" maxlength="90" placeholder="Ex: Tem cara de bravo?"
+                      class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-blue-500" />
+                    <button id="btn-send-custom-q" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 transition-colors">
+                      Enviar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STATE D: After Receiving Answer — Eliminate & End Turn -->
+              <div id="action-state-eliminate" class="hidden space-y-3">
+                <div id="last-answer-card" class="p-3.5 rounded-xl border space-y-1">
+                  <div class="text-[11px] font-bold uppercase tracking-wider opacity-80">Resposta Recebida</div>
+                  <div id="last-answer-q" class="text-xs text-slate-200 font-semibold"></div>
+                  <div id="last-answer-val" class="text-2xl font-black tracking-tight">SIM!</div>
+                </div>
+                <p class="text-xs text-slate-300 leading-relaxed">
+                  Abaixe as cartas eliminadas no seu tabuleiro clicando nelas. Quando estiver pronto, passe a vez ou arrisque o palpite final!
+                </p>
+                <button id="btn-end-turn" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-sm shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 transition-all">
+                  <i data-lucide="arrow-right-circle" class="w-4 h-4"></i>
+                  Passar a Vez
+                </button>
+              </div>
+
+              <!-- FINAL GUESS BUTTON (Always visible during active play on your turn) -->
+              <div id="final-guess-wrapper" class="hidden pt-2 border-t border-slate-700/70">
+                <button id="btn-toggle-guess-mode" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all">
+                  <i data-lucide="target" class="w-4 h-4"></i>
+                  <span id="btn-guess-label">Arriscar Palpite Final!</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- TAB 2: HISTORY & LIVE CHAT -->
+            <div id="tab-panel-log" class="hidden flex flex-col h-[420px]">
+              <div id="log-messages" class="flex-1 overflow-y-auto p-3.5 space-y-2 text-xs">
+                <div class="text-center text-slate-500 py-8">O histórico de perguntas e mensagens aparecerá aqui.</div>
+              </div>
+
+              <!-- Emoji Reactions Bar -->
+              <div id="emoji-bar" class="px-3 py-2 border-t border-slate-700/70 bg-slate-900/50 flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase text-slate-500">Reagir:</span>
+                <div class="flex items-center gap-1">
+                  <button data-emoji="🤔" class="emoji-btn w-7 h-7 rounded-lg hover:bg-slate-800 text-base transition-transform hover:scale-125">🤔</button>
+                  <button data-emoji="😂" class="emoji-btn w-7 h-7 rounded-lg hover:bg-slate-800 text-base transition-transform hover:scale-125">😂</button>
+                  <button data-emoji="😮" class="emoji-btn w-7 h-7 rounded-lg hover:bg-slate-800 text-base transition-transform hover:scale-125">😮</button>
+                  <button data-emoji="🔥" class="emoji-btn w-7 h-7 rounded-lg hover:bg-slate-800 text-base transition-transform hover:scale-125">🔥</button>
+                  <button data-emoji="👏" class="emoji-btn w-7 h-7 rounded-lg hover:bg-slate-800 text-base transition-transform hover:scale-125">👏</button>
+                  <button data-emoji="😅" class="emoji-btn w-7 h-7 rounded-lg hover:bg-slate-800 text-base transition-transform hover:scale-125">😅</button>
+                </div>
+              </div>
+
+              <!-- Chat Input -->
+              <div id="chat-input-bar" class="p-2.5 border-t border-slate-700/70 bg-slate-900/80 flex gap-1.5">
+                <input id="input-chat-msg" type="text" maxlength="120" placeholder="Mensagem no chat..."
+                  class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs focus:outline-none focus:border-blue-500" />
+                <button id="btn-send-chat" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 transition-colors">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Privacy Curtain Modal (Local Pass & Play) -->
+  <div id="modal-privacy" class="hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-xl flex items-center justify-center p-4">
+    <div class="max-w-md w-full rounded-3xl glass-panel p-8 border border-slate-700 text-center space-y-5 shadow-2xl">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-400">
+        <i data-lucide="shield-alert" class="w-8 h-8"></i>
+      </div>
+      <div class="space-y-2">
+        <div class="text-xs font-bold uppercase tracking-widest text-amber-400">Troca de Jogador</div>
+        <h2 id="privacy-player-title" class="text-2xl font-black text-white">Passe o aparelho para Jogador 2</h2>
+        <p id="privacy-subtitle" class="text-sm text-slate-300">Certifique-se de que o outro jogador não está olhando para a tela antes de continuar.</p>
+      </div>
+      <button id="btn-privacy-ready" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg">
+        Estou pronto, mostrar meu tabuleiro!
+      </button>
+    </div>
+  </div>
+
+  <!-- Confirm Final Guess Modal -->
+  <div id="modal-confirm-guess" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="max-w-sm w-full rounded-3xl glass-panel p-6 border border-amber-500/50 text-center space-y-4 shadow-2xl">
+      <div class="text-xs font-black uppercase tracking-widest text-amber-400">Palpite Final</div>
+      <div id="confirm-guess-art" class="w-28 h-28 mx-auto rounded-2xl overflow-hidden bg-slate-800 border-2 border-amber-400 shadow-lg"></div>
+      <div class="space-y-1">
+        <h3 class="text-xl font-black text-white">Arriscar em <span id="confirm-guess-name" class="text-amber-300">---</span>?</h3>
+        <p class="text-xs text-slate-300">Se acertar, você vence a rodada imediatamente! Se errar, a vitória vai para o adversário.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-2">
+        <button id="btn-cancel-guess" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm border border-slate-700">Cancelar</button>
+        <button id="btn-confirm-guess" class="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm">Confirmar!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Round / Match Result Modal -->
+  <div id="modal-result" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="max-w-lg w-full rounded-3xl glass-panel p-6 sm:p-7 border border-slate-700 text-center space-y-5 shadow-2xl">
+      <div id="result-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+        Vitória na Rodada!
+      </div>
+      <div class="space-y-1">
+        <h2 id="result-title" class="text-2xl sm:text-3xl font-black text-white">Você acertou!</h2>
+        <p id="result-subtitle" class="text-sm text-slate-300">---</p>
+      </div>
+
+      <!-- Side by Side Reveal -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="p-3 rounded-2xl bg-slate-900/80 border border-blue-500/30 space-y-2">
+          <div id="result-p1-label" class="text-[11px] font-bold uppercase text-blue-300">Sua Carta</div>
+          <div id="result-p1-art" class="w-24 h-24 mx-auto rounded-xl overflow-hidden bg-slate-800"></div>
+          <div id="result-p1-char" class="text-sm font-black text-white">---</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-slate-900/80 border border-rose-500/30 space-y-2">
+          <div id="result-p2-label" class="text-[11px] font-bold uppercase text-rose-300">Carta do Rival</div>
+          <div id="result-p2-art" class="w-24 h-24 mx-auto rounded-xl overflow-hidden bg-slate-800"></div>
+          <div id="result-p2-char" class="text-sm font-black text-white">---</div>
+        </div>
+      </div>
+
+      <!-- End-Game Stats Report (Guess Hero style) -->
+      <div class="grid grid-cols-3 gap-2 text-xs bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+        <div>
+          <div class="text-slate-400">Perguntas</div>
+          <div id="result-stat-turns" class="text-base font-black text-white">0</div>
+        </div>
+        <div>
+          <div class="text-slate-400">Placar</div>
+          <div id="result-stat-score" class="text-base font-black text-amber-300">1 × 0</div>
+        </div>
+        <div>
+          <div class="text-slate-400">Eficiência</div>
+          <div id="result-stat-rating" class="text-base font-black text-emerald-400">A+</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap justify-center gap-2.5 pt-1">
+        <button id="btn-next-round" class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg">
+          Próxima Rodada
+        </button>
+        <button id="btn-result-lobby" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm border border-slate-700">
+          Lobby
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Secret Card Zoom Modal -->
+  <div id="modal-secret-zoom" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="max-w-xs w-full rounded-3xl glass-panel p-6 border border-amber-400/50 text-center space-y-4 shadow-2xl">
+      <div class="text-xs font-black uppercase tracking-widest text-amber-400">Sua Carta Secreta</div>
+      <div id="zoom-secret-art" class="w-40 h-40 mx-auto rounded-2xl overflow-hidden bg-slate-800 border-2 border-amber-400/70 shadow-xl"></div>
+      <h3 id="zoom-secret-name" class="text-2xl font-black text-white">---</h3>
+      <div id="zoom-secret-traits" class="flex flex-wrap justify-center gap-1.5"></div>
+      <button id="btn-close-secret-zoom" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm border border-slate-700">Fechar</button>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="modal-rules" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="max-w-lg w-full rounded-3xl glass-panel p-6 border border-slate-700 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black text-white flex items-center gap-2">
+          <i data-lucide="book-open" class="w-5 h-5 text-amber-400"></i>
+          Como Jogar Cara a Cara Online
+        </h2>
+        <button id="btn-close-rules" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <p><strong class="text-white">1. Escolha Secreta:</strong> Cada jogador escolhe secretamente 1 entre os 24 personagens do tabuleiro. O objetivo é descobrir quem é o personagem secreto do adversário antes que ele descubra o seu.</p>
+        <p><strong class="text-white">2. Perguntas de Sim ou Não:</strong> Na sua vez, faça uma pergunta usando os filtros rápidos ou digitando uma pergunta livre. O adversário responde apenas <strong>SIM</strong> ou <strong>NÃO</strong>.</p>
+        <p><strong class="text-white">3. Regra Clássica Estrela:</strong> Quando ativada no lobby, você não pode perguntar se o personagem é homem ou mulher na sua 1ª rodada.</p>
+        <p><strong class="text-white">4. Elimine Cartas:</strong> Clique nas cartas do tabuleiro para abaixá-las com a dobradiça 3D. Você pode levantar novamente qualquer carta clicando nela.</p>
+        <p><strong class="text-white">5. Palpite Final:</strong> Quando tiver certeza, clique em <strong>Arriscar Palpite Final</strong> e selecione o suspeito. Acertou? Ponto para você! Errou? O adversário vence a rodada.</p>
+        <p><strong class="text-white">6. Salas Privadas Online:</strong> Clique em <em>Criar Nova Sala</em> e envie o código gerado para seu amigo. Vocês se conectam diretamente via WebRTC (P2P) com chat e reações ao vivo!</p>
+      </div>
+      <button id="btn-ok-rules" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm">Entendi!</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. SYNTHESIZED SOUND ENGINE (Web Audio API — zero external audio files)
+    // =========================================================================
+    const Sound = (() => {
+      let ctx = null;
+      let muted = false;
+
+      function init() {
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      }
+
+      function tone(freq, duration, type = 'sine', vol = 0.12, delay = 0) {
+        if (muted) return;
+        init();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = ctx.currentTime + delay;
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(vol, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + duration + 0.02);
+      }
+
+      return {
+        toggle() {
+          muted = !muted;
+          return muted;
+        },
+        isMuted() { return muted; },
+        flipDown() {
+          tone(280, 0.07, 'triangle', 0.14);
+          tone(160, 0.09, 'square', 0.06, 0.03);
+        },
+        flipUp() {
+          tone(240, 0.06, 'triangle', 0.12);
+          tone(380, 0.08, 'sine', 0.1, 0.03);
+        },
+        ask() {
+          tone(520, 0.1, 'sine', 0.12);
+          tone(660, 0.14, 'sine', 0.12, 0.08);
+        },
+        yes() {
+          tone(523.25, 0.11, 'triangle', 0.14);
+          tone(659.25, 0.11, 'triangle', 0.14, 0.09);
+          tone(783.99, 0.18, 'triangle', 0.14, 0.18);
+        },
+        no() {
+          tone(310, 0.14, 'sawtooth', 0.08);
+          tone(220, 0.22, 'sawtooth', 0.08, 0.12);
+        },
+        win() {
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+            tone(f, 0.24, 'triangle', 0.15, i * 0.11);
+          });
+        },
+        lose() {
+          [392, 349.23, 311.13, 261.63].forEach((f, i) => {
+            tone(f, 0.22, 'sawtooth', 0.08, i * 0.14);
+          });
+        },
+        pop() {
+          tone(740, 0.06, 'sine', 0.09);
+        }
+      };
+    })();
+
+    // =========================================================================
+    // 2. DECKS & SVG ILLUSTRATION ENGINE
+    // =========================================================================
+    const CLASSIC_CHARS = [
+      { id: 'c1',  name: 'Ana',       gender: 'F', hairColor: 'loiro',    hairLength: 'longo',  glasses: true,  hat: false, beard: false, mustache: false, earrings: true,  freckles: false, smilingTeeth: true,  eyeColor: 'claro',  skin: '#FAD7B8', shirt: '#EC4899', bg: '#FDF2F8' },
+      { id: 'c2',  name: 'Bruno',     gender: 'M', hairColor: 'castanho', hairLength: 'curto',  glasses: false, hat: true,  beard: true,  mustache: true,  earrings: false, freckles: false, smilingTeeth: false, eyeColor: 'escuro', skin: '#E5B88B', shirt: '#2563EB', bg: '#EFF6FF' },
+      { id: 'c3',  name: 'Carla',     gender: 'F', hairColor: 'ruivo',    hairLength: 'longo',  glasses: false, hat: false, beard: false, mustache: false, earrings: true,  freckles: true,  smilingTeeth: true,  eyeColor: 'claro',  skin: '#FCE0C8', shirt: '#10B981', bg: '#ECFDF5' },
+      { id: 'c4',  name: 'Diego',     gender: 'M', hairColor: 'preto',    hairLength: 'curto',  glasses: true,  hat: false, beard: false, mustache: true,  earrings: false, freckles: false, smilingTeeth: true,  eyeColor: 'escuro', skin: '#C68642', shirt: '#F59E0B', bg: '#FFFBEB' },
+      { id: 'c5',  name: 'Eduarda',   gender: 'F', hairColor: 'preto',    hairLength: 'curto',  glasses: true,  hat: true,  beard: false, mustache: false, earrings: false, freckles: false, smilingTeeth: false, eyeColor: 'escuro', skin: '#8D5524', shirt: '#8B5CF6', bg: '#F5F3FF' },
+      { id: 'c6',  name: 'Felipe',    gender: 'M', hairColor: 'loiro',    hairLength: 'curto',  glasses: false, hat: false, beard: true,  mustache: true,  earrings: false, freckles: true,  smilingTeeth: true,  eyeColor: 'claro',  skin: '#FAD7B8', shirt: '#EF4444', bg: '#FEF2F2' },
+      { id: 'c7',  name: 'Gabriela',  gender: 'F', hairColor: 'castanho', hairLength: 'longo',  glasses: false, hat: true,  beard: false, mustache: false, earrings: true,  freckles: false, smilingTeeth: false, eyeColor: 'escuro', skin: '#E5B88B', shirt: '#06B6D4', bg: '#ECFEFF' },
+      { id: 'c8',  name: 'Henrique',  gender: 'M', hairColor: 'careca',   hairLength: 'careca', glasses: true,  hat: false, beard: true,  mustache: true,  earrings: false, freckles: false, smilingTeeth: false, eyeColor: 'escuro', skin: '#C68642', shirt: '#0F766E', bg: '#F0FDFA' },
+      { id: 'c9',  name: 'Isabela',   gender: 'F', hairColor: 'grisalho', hairLength: 'curto',  glasses: true,  hat: false, beard: false, mustache: false, earrings: true,  freckles: false, smilingTeeth: true,  eyeColor: 'claro',  skin: '#FCE0C8', shirt: '#7C3AED', bg: '#F5F3FF' },
+      { id: 'c10', name: 'João',      gender: 'M', hairColor: 'ruivo',    hairLength: 'curto',  glasses: true,  hat: true,  beard: false, mustache: false, earrings: false, freckles: true,  smilingTeeth: true,  eyeColor: 'claro',  skin: '#FCE0C8', shirt: '#16A34A', bg: '#F0FDF4' },
+      { id: 'c11', name: 'Larissa',   gender: 'F', hairColor: 'preto',    hairLength: 'longo',  glasses: false, hat: false, beard: false, mustache: false, earrings: true,  freckles: false, smilingTeeth: true,  eyeColor: 'escuro', skin: '#8D5524', shirt: '#E11D48', bg: '#FFF1F2' },
+      { id: 'c12', name: 'Lucas',     gender: 'M', hairColor: 'castanho', hairLength: 'curto',  glasses: false, hat: false, beard: false, mustache: false, earrings: true,  freckles: true,  smilingTeeth: true,  eyeColor: 'escuro', skin: '#FAD7B8', shirt: '#3B82F6', bg: '#EFF6FF' },
+      { id: 'c13', name: 'Mariana',   gender: 'F', hairColor: 'loiro',    hairLength: 'curto',  glasses: false, hat: true,  beard: false, mustache: false, earrings: false, freckles: true,  smilingTeeth: false, eyeColor: 'claro',  skin: '#FAD7B8', shirt: '#F97316', bg: '#FFF7ED' },
+      { id: 'c14', name: 'Mateus',    gender: 'M', hairColor: 'grisalho', hairLength: 'curto',  glasses: false, hat: false, beard: true,  mustache: true,  earrings: false, freckles: false, smilingTeeth: true,  eyeColor: 'claro',  skin: '#E5B88B', shirt: '#334155', bg: '#F8FAFC' },
+      { id: 'c15', name: 'Natália',   gender: 'F', hairColor: 'castanho', hairLength: 'curto',  glasses: true,  hat: false, beard: false, mustache: false, earrings: false, freckles: true,  smilingTeeth: false, eyeColor: 'escuro', skin: '#C68642', shirt: '#DB2777', bg: '#FDF2F8' },
+      { id: 'c16', name: 'Otávio',    gender: 'M', hairColor: 'careca',   hairLength: 'careca', glasses: false, hat: true,  beard: false, mustache: true,  earrings: false, freckles: false, smilingTeeth: true,  eyeColor: 'escuro', skin: '#8D5524', shirt: '#CA8A04', bg: '#FEFCE8' },
+      { id: 'c17', name: 'Patrícia',  gender: 'F', hairColor: 'ruivo',    hairLength: 'curto',  glasses: true,  hat: false, beard: false, mustache: false, earrings: true,  freckles: true,  smilingTeeth: false, eyeColor: 'claro',  skin: '#FCE0C8', shirt: '#0284C7', bg: '#F0F9FF' },
+      { id: 'c18', name: 'Rafael',    gender: 'M', hairColor: 'preto',    hairLength: 'longo',  glasses: false, hat: false, beard: true,  mustache: true,  earrings: true,  freckles: false, smilingTeeth: false, eyeColor: 'escuro', skin: '#E5B88B', shirt: '#4F46E5', bg: '#EEF2FF' },
+      { id: 'c19', name: 'Sofia',     gender: 'F', hairColor: 'grisalho', hairLength: 'longo',  glasses: false, hat: true,  beard: false, mustache: false, earrings: true,  freckles: false, smilingTeeth: true,  eyeColor: 'escuro', skin: '#C68642', shirt: '#059669', bg: '#ECFDF5' },
+      { id: 'c20', name: 'Thiago',    gender: 'M', hairColor: 'loiro',    hairLength: 'longo',  glasses: true,  hat: false, beard: false, mustache: false, earrings: false, freckles: false, smilingTeeth: true,  eyeColor: 'claro',  skin: '#FAD7B8', shirt: '#DC2626', bg: '#FEF2F2' },
+      { id: 'c21', name: 'Valentina', gender: 'F', hairColor: 'preto',    hairLength: 'longo',  glasses: true,  hat: false, beard: false, mustache: false, earrings: false, freckles: false, smilingTeeth: false, eyeColor: 'claro',  skin: '#E5B88B', shirt: '#D97706', bg: '#FFFBEB' },
+      { id: 'c22', name: 'Vitor',     gender: 'M', hairColor: 'careca',   hairLength: 'careca', glasses: false, hat: false, beard: false, mustache: false, earrings: true,  freckles: false, smilingTeeth: true,  eyeColor: 'claro',  skin: '#FAD7B8', shirt: '#2563EB', bg: '#EFF6FF' },
+      { id: 'c23', name: 'Yasmin',    gender: 'F', hairColor: 'castanho', hairLength: 'longo',  glasses: false, hat: false, beard: false, mustache: false, earrings: false, freckles: true,  smilingTeeth: true,  eyeColor: 'claro',  skin: '#8D5524', shirt: '#9333EA', bg: '#FAF5FF' },
+      { id: 'c24', name: 'Zé',        gender: 'M', hairColor: 'grisalho', hairLength: 'curto',  glasses: true,  hat: true,  beard: false, mustache: true,  earrings: false, freckles: false, smilingTeeth: false, eyeColor: 'escuro', skin: '#E5B88B', shirt: '#0D9488', bg: '#F0FDFA' }
+    ];
+
+    const ANIMAL_CHARS = [
+      { id: 'a1',  name: 'Leão',       emoji: '🦁', bg: '#FEF3C7', accent: '#D97706', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a2',  name: 'Tigre',      emoji: '🐯', bg: '#FFEDD5', accent: '#EA580C', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: true,  carnivore: true,  domestic: false },
+      { id: 'a3',  name: 'Elefante',   emoji: '🐘', bg: '#E2E8F0', accent: '#475569', flies: false, water: false, mammal: true,  fourLegs: true,  horns: true,  stripesOrSpots: false, carnivore: false, domestic: false },
+      { id: 'a4',  name: 'Girafa',     emoji: '🦒', bg: '#FEF9C3', accent: '#CA8A04', flies: false, water: false, mammal: true,  fourLegs: true,  horns: true,  stripesOrSpots: true,  carnivore: false, domestic: false },
+      { id: 'a5',  name: 'Zebra',      emoji: '🦓', bg: '#F1F5F9', accent: '#334155', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: true,  carnivore: false, domestic: false },
+      { id: 'a6',  name: 'Pinguim',    emoji: '🐧', bg: '#E0F2FE', accent: '#0284C7', flies: false, water: true,  mammal: false, fourLegs: false, horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a7',  name: 'Águia',      emoji: '🦅', bg: '#DBEAFE', accent: '#1D4ED8', flies: true,  water: false, mammal: false, fourLegs: false, horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a8',  name: 'Tubarão',    emoji: '🦈', bg: '#CFFAFE', accent: '#0891B2', flies: false, water: true,  mammal: false, fourLegs: false, horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a9',  name: 'Golfinho',   emoji: '🐬', bg: '#E0F2FE', accent: '#0369A1', flies: false, water: true,  mammal: true,  fourLegs: false, horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a10', name: 'Baleia',     emoji: '🐋', bg: '#DBEAFE', accent: '#1E40AF', flies: false, water: true,  mammal: true,  fourLegs: false, horns: false, stripesOrSpots: false, carnivore: false, domestic: false },
+      { id: 'a11', name: 'Cachorro',   emoji: '🐶', bg: '#FEF3C7', accent: '#B45309', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: false, carnivore: true,  domestic: true  },
+      { id: 'a12', name: 'Gato',       emoji: '🐱', bg: '#FCE7F3', accent: '#BE185D', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: true,  carnivore: true,  domestic: true  },
+      { id: 'a13', name: 'Cavalo',     emoji: '🐴', bg: '#FFEDD5', accent: '#9A3412', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: false, carnivore: false, domestic: true  },
+      { id: 'a14', name: 'Vaca',       emoji: '🐮', bg: '#F1F5F9', accent: '#475569', flies: false, water: false, mammal: true,  fourLegs: true,  horns: true,  stripesOrSpots: true,  carnivore: false, domestic: true  },
+      { id: 'a15', name: 'Coruja',     emoji: '🦉', bg: '#EDE9FE', accent: '#6D28D9', flies: true,  water: false, mammal: false, fourLegs: false, horns: false, stripesOrSpots: true,  carnivore: true,  domestic: false },
+      { id: 'a16', name: 'Papagaio',   emoji: '🦜', bg: '#DCFCE7', accent: '#15803D', flies: true,  water: false, mammal: false, fourLegs: false, horns: false, stripesOrSpots: false, carnivore: false, domestic: true  },
+      { id: 'a17', name: 'Urso',       emoji: '🐻', bg: '#FEF3C7', accent: '#78350F', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a18', name: 'Crocodilo',  emoji: '🐊', bg: '#D1FAE5', accent: '#047857', flies: false, water: true,  mammal: false, fourLegs: true,  horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a19', name: 'Tartaruga',  emoji: '🐢', bg: '#CCFBF1', accent: '#0F766E', flies: false, water: true,  mammal: false, fourLegs: true,  horns: false, stripesOrSpots: true,  carnivore: false, domestic: true  },
+      { id: 'a20', name: 'Raposa',     emoji: '🦊', bg: '#FFEDD5', accent: '#C2410C', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: false, carnivore: true,  domestic: false },
+      { id: 'a21', name: 'Panda',      emoji: '🐼', bg: '#F3F4F6', accent: '#1F2937', flies: false, water: false, mammal: true,  fourLegs: true,  horns: false, stripesOrSpots: true,  carnivore: false, domestic: false },
+      { id: 'a22', name: 'Macaco',     emoji: '🐵', bg: '#FEF3C7', accent: '#92400E', flies: false, water: false, mammal: true,  fourLegs: false, horns: false, stripesOrSpots: false, carnivore: false, domestic: false },
+      { id: 'a23', name: 'Rinoceronte',emoji: '🦏', bg: '#E5E7EB', accent: '#374151', flies: false, water: false, mammal: true,  fourLegs: true,  horns: true,  stripesOrSpots: false, carnivore: false, domestic: false },
+      { id: 'a24', name: 'Abelha',     emoji: '🐝', bg: '#FEF08A', accent: '#A16207', flies: true,  water: false, mammal: false, fourLegs: false, horns: false, stripesOrSpots: true,  carnivore: false, domestic: false }
+    ];
+
+    const QUESTIONS_BY_DECK = {
+      classic: [
+        { id: 'q_male',     cat: 'Geral',      text: 'É homem?',                          isGender: true,  fn: c => c.gender === 'M' },
+        { id: 'q_female',   cat: 'Geral',      text: 'É mulher?',                         isGender: true,  fn: c => c.gender === 'F' },
+        { id: 'q_blond',    cat: 'Cabelo',     text: 'Tem cabelo loiro?',                 isGender: false, fn: c => c.hairColor === 'loiro' },
+        { id: 'q_brown',    cat: 'Cabelo',     text: 'Tem cabelo castanho?',              isGender: false, fn: c => c.hairColor === 'castanho' },
+        { id: 'q_black',    cat: 'Cabelo',     text: 'Tem cabelo preto?',                 isGender: false, fn: c => c.hairColor === 'preto' },
+        { id: 'q_red',      cat: 'Cabelo',     text: 'Tem cabelo ruivo?',                 isGender: false, fn: c => c.hairColor === 'ruivo' },
+        { id: 'q_gray',     cat: 'Cabelo',     text: 'Tem cabelo grisalho?',              isGender: false, fn: c => c.hairColor === 'grisalho' },
+        { id: 'q_bald',     cat: 'Cabelo',     text: 'É careca?',                         isGender: false, fn: c => c.hairColor === 'careca' },
+        { id: 'q_long',     cat: 'Cabelo',     text: 'Tem cabelo comprido?',              isGender: false, fn: c => c.hairLength === 'longo' },
+        { id: 'q_glasses',  cat: 'Acessórios', text: 'Usa óculos?',                       isGender: false, fn: c => c.glasses },
+        { id: 'q_hat',      cat: 'Acessórios', text: 'Usa chapéu ou boné?',               isGender: false, fn: c => c.hat },
+        { id: 'q_earrings', cat: 'Acessórios', text: 'Usa brincos?',                      isGender: false, fn: c => c.earrings },
+        { id: 'q_beard',    cat: 'Rosto',      text: 'Tem barba?',                        isGender: false, fn: c => c.beard },
+        { id: 'q_mustache', cat: 'Rosto',      text: 'Tem bigode?',                       isGender: false, fn: c => c.mustache },
+        { id: 'q_freckles', cat: 'Rosto',      text: 'Tem sardas no rosto?',              isGender: false, fn: c => c.freckles },
+        { id: 'q_teeth',    cat: 'Rosto',      text: 'Está sorrindo mostrando os dentes?',isGender: false, fn: c => c.smilingTeeth },
+        { id: 'q_lighteye', cat: 'Rosto',      text: 'Tem olhos claros (azul/verde)?',    isGender: false, fn: c => c.eyeColor === 'claro' }
+      ],
+      animals: [
+        { id: 'qa_flies',    cat: 'Habitat', text: 'Consegue voar?',                   isGender: false, fn: c => c.flies },
+        { id: 'qa_water',    cat: 'Habitat', text: 'Vive na água?',                    isGender: false, fn: c => c.water },
+        { id: 'qa_domestic', cat: 'Habitat', text: 'É doméstico ou de fazenda?',       isGender: false, fn: c => c.domestic },
+        { id: 'qa_mammal',   cat: 'Corpo',   text: 'É mamífero?',                      isGender: false, fn: c => c.mammal },
+        { id: 'qa_4legs',    cat: 'Corpo',   text: 'Tem 4 patas?',                     isGender: false, fn: c => c.fourLegs },
+        { id: 'qa_horns',    cat: 'Corpo',   text: 'Tem chifres ou presas grandes?',   isGender: false, fn: c => c.horns },
+        { id: 'qa_stripes',  cat: 'Corpo',   text: 'Tem listras ou manchas?',          isGender: false, fn: c => c.stripesOrSpots },
+        { id: 'qa_carn',     cat: 'Dieta',   text: 'É carnívoro?',                     isGender: false, fn: c => c.carnivore }
+      ]
+    };
+
+    const HAIR_HEX = {
+      preto: '#1E293B',
+      castanho: '#6B4226',
+      loiro: '#EAB308',
+      ruivo: '#C2410C',
+      grisalho: '#94A3B8',
+      careca: 'transparent'
+    };
+
+    function renderCharacterSVG(char, deckId) {
+      if (deckId === 'animals') {
+        return `
+          <svg viewBox="0 0 120 120" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill="${char.bg}" />
+            <circle cx="60" cy="62" r="44" fill="${char.accent}" fill-opacity="0.16" />
+            <text x="60" y="78" text-anchor="middle" font-size="56">${char.emoji}</text>
+          </svg>
+        `;
+      }
+
+      const hairFill = HAIR_HEX[char.hairColor] || '#1E293B';
+      const eyeFill = char.eyeColor === 'claro' ? '#2563EB' : '#1E293B';
+
+      // Long hair back layer
+      const backHair = char.hairLength === 'longo'
+        ? `<path d="M26 56 C24 32, 96 32, 94 56 L98 104 C88 108, 32 108, 22 104 Z" fill="${hairFill}" />`
+        : '';
+
+      // Top hair
+      let topHair = '';
+      if (char.hairColor !== 'careca') {
+        if (char.hairLength === 'longo') {
+          topHair = `<path d="M28 56 C28 24, 92 24, 92 56 C86 38, 72 34, 60 36 C48 34, 34 38, 28 56 Z" fill="${hairFill}" />`;
+        } else {
+          topHair = `<path d="M30 53 C30 25, 90 25, 90 53 C84 39, 72 35, 60 36 C48 35, 36 39, 30 53 Z" fill="${hairFill}" />`;
+        }
+      } else {
+        // Subtle head shine for bald characters
+        topHair = `<ellipse cx="50" cy="37" rx="7" ry="3" fill="#FFFFFF" fill-opacity="0.45" transform="rotate(-18 50 37)" />`;
+      }
+
+      // Hat
+      const hatSvg = char.hat
+        ? `<g>
+            <path d="M27 42 C30 18, 90 18, 93 42 Z" fill="${char.shirt}" stroke="#0F172A" stroke-width="2" />
+            <rect x="20" y="38" width="80" height="8" rx="4" fill="#1E293B" />
+            <rect x="33" y="34" width="54" height="4" rx="2" fill="#FBBF24" />
+          </g>`
+        : '';
+
+      // Earrings
+      const earringsSvg = char.earrings
+        ? `<circle cx="29" cy="69" r="3.5" fill="#FBBF24" stroke="#B45309" stroke-width="1" />
+           <circle cx="91" cy="69" r="3.5" fill="#FBBF24" stroke="#B45309" stroke-width="1" />`
+        : '';
+
+      // Glasses
+      const glassesSvg = char.glasses
+        ? `<g stroke="#0F172A" stroke-width="2.4" fill="#FFFFFF" fill-opacity="0.22">
+            <rect x="36" y="53" width="20" height="14" rx="4" />
+            <rect x="64" y="53" width="20" height="14" rx="4" />
+            <line x1="56" y1="60" x2="64" y2="60" />
+            <line x1="30" y1="58" x2="36" y2="58" />
+            <line x1="84" y1="58" x2="90" y2="58" />
+          </g>`
+        : '';
+
+      // Beard
+      const beardFill = char.hairColor === 'careca' ? '#475569' : hairFill;
+      const beardSvg = char.beard
+        ? `<path d="M34 68 C34 89, 46 97, 60 97 C74 97, 86 89, 86 68 C82 76, 73 80, 60 80 C47 80, 38 76, 34 68 Z" fill="${beardFill}" fill-opacity="0.92" />`
+        : '';
+
+      // Mustache
+      const mustacheSvg = char.mustache
+        ? `<path d="M46 76 C50 71, 56 72, 60 75 C64 72, 70 71, 74 76 C70 79, 64 78, 60 77 C56 78, 50 79, 46 76 Z" fill="${beardFill}" />`
+        : '';
+
+      // Freckles
+      const frecklesSvg = char.freckles
+        ? `<g fill="#9A3412" fill-opacity="0.6">
+            <circle cx="40" cy="69" r="1.3" /><circle cx="44" cy="71" r="1.3" /><circle cx="38" cy="72" r="1.2" />
+            <circle cx="80" cy="69" r="1.3" /><circle cx="76" cy="71" r="1.3" /><circle cx="82" cy="72" r="1.2" />
+          </g>`
+        : '';
+
+      // Mouth
+      const mouthSvg = char.smilingTeeth
+        ? `<path d="M49 79 Q60 90 71 79 Z" fill="#FFFFFF" stroke="#7F1D1D" stroke-width="1.6" />`
+        : `<path d="M51 81 Q60 86 69 81" fill="none" stroke="#7F1D1D" stroke-width="2.2" stroke-linecap="round" />`;
+
+      // Eyelashes for female characters
+      const lashesSvg = char.gender === 'F'
+        ? `<line x1="40" y1="57" x2="37" y2="55" stroke="#0F172A" stroke-width="1.5" stroke-linecap="round" />
+           <line x1="80" y1="57" x2="83" y2="55" stroke="#0F172A" stroke-width="1.5" stroke-linecap="round" />`
+        : '';
+
+      return `
+        <svg viewBox="0 0 120 120" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill="${char.bg}" />
+          ${backHair}
+          <!-- Shoulders / Shirt -->
+          <path d="M18 122 C20 98, 38 92, 60 92 C82 92, 100 98, 102 122 Z" fill="${char.shirt}" />
+          <!-- Neck -->
+          <rect x="51" y="83" width="18" height="15" rx="6" fill="${char.skin}" />
+          <!-- Ears -->
+          <circle cx="30" cy="62" r="6" fill="${char.skin}" />
+          <circle cx="90" cy="62" r="6" fill="${char.skin}" />
+          ${earringsSvg}
+          <!-- Face -->
+          <rect x="32" y="30" width="56" height="62" rx="26" fill="${char.skin}" />
+          ${beardSvg}
+          ${frecklesSvg}
+          <!-- Eyebrows -->
+          <path d="M40 52 Q46 49 52 52" fill="none" stroke="${char.hairColor === 'careca' ? '#334155' : hairFill}" stroke-width="2.3" stroke-linecap="round" />
+          <path d="M68 52 Q74 49 80 52" fill="none" stroke="${char.hairColor === 'careca' ? '#334155' : hairFill}" stroke-width="2.3" stroke-linecap="round" />
+          <!-- Eyes -->
+          <circle cx="46" cy="60" r="4.2" fill="#FFFFFF" />
+          <circle cx="46" cy="60" r="2.6" fill="${eyeFill}" />
+          <circle cx="47" cy="59" r="0.9" fill="#FFFFFF" />
+          <circle cx="74" cy="60" r="4.2" fill="#FFFFFF" />
+          <circle cx="74" cy="60" r="2.6" fill="${eyeFill}" />
+          <circle cx="75" cy="59" r="0.9" fill="#FFFFFF" />
+          ${lashesSvg}
+          <!-- Nose -->
+          <path d="M60 60 L58 70 Q60 72 62 70" fill="none" stroke="#8D5524" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round" />
+          ${mouthSvg}
+          ${mustacheSvg}
+          ${topHair}
+          ${glassesSvg}
+          ${hatSvg}
+        </svg>
+      `;
+    }
+
+    function getTraitTags(char, deckId) {
+      if (deckId === 'animals') {
+        const tags = [];
+        if (char.mammal) tags.push('Mamífero');
+        if (char.flies) tags.push('Voa');
+        if (char.water) tags.push('Aquático');
+        if (char.fourLegs) tags.push('4 Patas');
+        if (char.horns) tags.push('Chifres/Presas');
+        if (char.stripesOrSpots) tags.push('Listras/Manchas');
+        tags.push(char.carnivore ? 'Carnívoro' : 'Herbívoro/Onívoro');
+        if (char.domestic) tags.push('Doméstico');
+        return tags;
+      }
+      const tags = [char.gender === 'M' ? 'Homem' : 'Mulher'];
+      tags.push(char.hairColor === 'careca' ? 'Careca' : `Cabelo ${char.hairColor} (${char.hairLength})`);
+      if (char.glasses) tags.push('Óculos');
+      if (char.hat) tags.push('Chapéu/Boné');
+      if (char.beard) tags.push('Barba');
+      if (char.mustache) tags.push('Bigode');
+      if (char.earrings) tags.push('Brincos');
+      if (char.freckles) tags.push('Sardas');
+      if (char.smilingTeeth) tags.push('Sorriso c/ dentes');
+      tags.push(char.eyeColor === 'claro' ? 'Olhos claros' : 'Olhos escuros');
+      return tags;
+    }
+
+    // =========================================================================
+    // 3. APPLICATION STATE & STORAGE
+    // =========================================================================
+    const state = {
+      view: 'lobby', // lobby | waiting | game
+      mode: 'ai',    // online | ai | local
+      deckId: 'classic',
+      seriesTarget: 1, // 1, 2 (best of 3), 3 (best of 5)
+      seriesTotal: 1,
+      estrelaRule: true,
+      autoAssist: false,
+      aiDifficulty: 'medium',
+
+      // Players
+      p1Name: 'Jogador 1',
+      p2Name: 'Bot Estrategista',
+      isHost: true,
+      roomCode: '',
+
+      // Local Pass & Play perspective (0 = P1 active, 1 = P2 active)
+      localActivePlayer: 0,
+
+      // Match / Round state
+      roundNum: 1,
+      scores: [0, 0],
+      phase: 'pick', // pick | ask | wait_answer | answer | eliminate | round_over
+      currentTurn: 0, // 0 = P1/me, 1 = P2/opponent
+      myTurnsAsked: 0,
+      oppTurnsAsked: 0,
+
+      // Per-player boards (index 0 = P1, index 1 = P2)
+      secrets: [null, null],
+      eliminated: [new Set(), new Set()],
+      flipHistory: [[], []],
+      askedQuestionIds: [new Set(), new Set()],
+
+      // Active question flow
+      pendingQuestion: null, // { id, text, isPreset, asker }
+      lastReceivedAnswer: null, // { qId, text, answer: boolean }
+      guessMode: false,
+      pendingGuessChar: null,
+      activeCategory: 'Todos',
+      activeTab: 'actions',
+
+      // Chat & Logs
+      logs: [],
+      unreadLogs: 0,
+
+      // Network handles
+      peer: null,
+      conn: null,
+      bc: null,
+      peerReady: false
+    };
+
+    function loadStats() {
+      try {
+        const raw = localStorage.getItem('cara_a_cara_stats_v1');
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { games: 0, wins: 0, streak: 0 };
+    }
+
+    function saveStats(didWin) {
+      const s = loadStats();
+      s.games += 1;
+      if (didWin) {
+        s.wins += 1;
+        s.streak += 1;
+      } else {
+        s.streak = 0;
+      }
+      try {
+        localStorage.setItem('cara_a_cara_stats_v1', JSON.stringify(s));
+      } catch (e) {}
+      renderLobbyStats();
+    }
+
+    function renderLobbyStats() {
+      const s = loadStats();
+      document.getElementById('stat-games').textContent = s.games;
+      document.getElementById('stat-wins').textContent = s.wins;
+      document.getElementById('stat-winrate').textContent = s.games ? Math.round((s.wins / s.games) * 100) + '%' : '0%';
+      document.getElementById('stat-streak').textContent = s.streak;
+    }
+
+    function getDeck() {
+      return state.deckId === 'animals' ? ANIMAL_CHARS : CLASSIC_CHARS;
+    }
+
+    function getQuestions() {
+      return QUESTIONS_BY_DECK[state.deckId] || QUESTIONS_BY_DECK.classic;
+    }
+
+    function getMyIndex() {
+      return state.mode === 'local' ? state.localActivePlayer : 0;
+    }
+
+    function getOppIndex() {
+      return 1 - getMyIndex();
+    }
+
+    // =========================================================================
+    // 4. UI HELPERS (Toasts, Clipboard, Floating Emojis)
+    // =========================================================================
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-slate-800/95 border-blue-500/50 text-blue-100',
+        success: 'bg-emerald-900/95 border-emerald-500/60 text-emerald-100',
+        warn: 'bg-amber-900/95 border-amber-500/60 text-amber-100',
+        error: 'bg-rose-900/95 border-rose-500/60 text-rose-100'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-bold shadow-xl backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateX(20px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast(`Código ${text} copiado!`, 'success');
+        }).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`Código ${text} copiado!`, 'success');
+      } catch (e) {
+        showToast('Copie o código manualmente: ' + text, 'warn');
+      }
+      ta.remove();
+    }
+
+    function spawnFloatingEmoji(emoji) {
+      const el = document.createElement('div');
+      el.className = 'floating-emoji';
+      el.textContent = emoji;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1700);
+    }
+
+    function switchView(viewName) {
+      state.view = viewName;
+      document.getElementById('view-lobby').classList.toggle('hidden', viewName !== 'lobby');
+      document.getElementById('view-waiting').classList.toggle('hidden', viewName !== 'waiting');
+      document.getElementById('view-game').classList.toggle('hidden', viewName !== 'game');
+
+      const showLeave = viewName !== 'lobby';
+      document.getElementById('btn-leave-match').classList.toggle('hidden', !showLeave);
+      document.getElementById('btn-leave-match').classList.toggle('flex', showLeave);
+
+      const showRoomPill = state.mode === 'online' && state.roomCode && viewName !== 'lobby';
+      document.getElementById('header-room-pill').classList.toggle('hidden', !showRoomPill);
+      document.getElementById('header-room-pill').classList.toggle('flex', showRoomPill);
+      if (showRoomPill) {
+        document.getElementById('header-room-code').textContent = state.roomCode;
+      }
+    }
+
+    // =========================================================================
+    // 5. NETWORKING: PEERJS (WebRTC P2P) + BROADCASTCHANNEL (Same-Browser Tabs)
+    // =========================================================================
+    function cleanupNetwork() {
+      if (state.conn) {
+        try { state.conn.close(); } catch (e) {}
+        state.conn = null;
+      }
+      if (state.peer) {
+        try { state.peer.destroy(); } catch (e) {}
+        state.peer = null;
+      }
+      if (state.bc) {
+        try { state.bc.close(); } catch (e) {}
+        state.bc = null;
+      }
+      state.peerReady = false;
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = 'CARA';
+      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function sendNet(payload) {
+      if (state.mode !== 'online') return;
+      if (state.conn && state.conn.open) {
+        try { state.conn.send(payload); } catch (e) {}
+      } else if (state.bc) {
+        try { state.bc.postMessage({ sender: state.isHost ? 'host' : 'guest', payload }); } catch (e) {}
+      }
+    }
+
+    function setupBroadcastChannel(code) {
+      if (typeof BroadcastChannel === 'undefined') return;
+      state.bc = new BroadcastChannel('cara_a_cara_room_' + code);
+      state.bc.onmessage = (ev) => {
+        const { sender, payload } = ev.data || {};
+        if (!payload) return;
+        if ((state.isHost && sender === 'host') || (!state.isHost && sender === 'guest')) return;
+        handleNetMessage(payload);
+      };
+    }
+
+    function createOnlineRoom() {
+      cleanupNetwork();
+      readLobbySettings();
+      state.mode = 'online';
+      state.isHost = true;
+      state.roomCode = generateRoomCode();
+
+      document.getElementById('waiting-title').textContent = 'Sala Criada!';
+      document.getElementById('waiting-subtitle').textContent = 'Compartilhe o código abaixo com seu amigo para iniciar o duelo online.';
+      document.getElementById('waiting-room-code').textContent = state.roomCode;
+      document.getElementById('waiting-fallback-box').classList.add('hidden');
+      document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span> Conectando ao servidor de salas...`;
+      switchView('waiting');
+
+      // Also enable BroadcastChannel for instant 2-tab play on same browser
+      setupBroadcastChannel(state.roomCode);
+
+      if (typeof Peer === 'undefined') {
+        document.getElementById('waiting-fallback-box').classList.remove('hidden');
+        document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Pronto para conexão entre abas`;
+        return;
+      }
+
+      try {
+        const peerId = 'cara-a-cara-p2p-' + state.roomCode;
+        state.peer = new Peer(peerId, { debug: 0 });
+
+        const timeoutId = setTimeout(() => {
+          if (!state.peerReady && state.view === 'waiting') {
+            document.getElementById('waiting-fallback-box').classList.remove('hidden');
+            document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Aguardando amigo (modo local entre abas ativo)`;
+          }
+        }, 5000);
+
+        state.peer.on('open', () => {
+          clearTimeout(timeoutId);
+          state.peerReady = true;
+          document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Sala online pronta! Aguardando amigo...`;
+        });
+
+        state.peer.on('connection', (connection) => {
+          state.conn = connection;
+          bindPeerConnection(connection);
+        });
+
+        state.peer.on('error', () => {
+          clearTimeout(timeoutId);
+          document.getElementById('waiting-fallback-box').classList.remove('hidden');
+          document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Modo entre abas ativo`;
+        });
+      } catch (e) {
+        document.getElementById('waiting-fallback-box').classList.remove('hidden');
+      }
+    }
+
+    function joinOnlineRoom(rawCode) {
+      const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length < 4) {
+        showToast('Digite um código de sala válido (ex: CARA4821).', 'warn');
+        return;
+      }
+
+      cleanupNetwork();
+      readLobbySettings();
+      state.mode = 'online';
+      state.isHost = false;
+      state.roomCode = code;
+
+      document.getElementById('waiting-title').textContent = 'Entrando na Sala...';
+      document.getElementById('waiting-subtitle').textContent = 'Estabelecendo conexão com o criador da sala.';
+      document.getElementById('waiting-room-code').textContent = state.roomCode;
+      document.getElementById('waiting-fallback-box').classList.add('hidden');
+      document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span> Procurando sala ${code}...`;
+      switchView('waiting');
+
+      // Try BroadcastChannel ping first (instant if another tab created the room)
+      setupBroadcastChannel(code);
+      setTimeout(() => {
+        if (state.view === 'waiting') {
+          sendNet({ type: 'hello', name: state.p1Name });
+        }
+      }, 250);
+
+      if (typeof Peer === 'undefined') {
+        document.getElementById('waiting-fallback-box').classList.remove('hidden');
+        return;
+      }
+
+      try {
+        state.peer = new Peer(undefined, { debug: 0 });
+        state.peer.on('open', () => {
+          const targetId = 'cara-a-cara-p2p-' + code;
+          const connection = state.peer.connect(targetId, { reliable: true });
+          state.conn = connection;
+          bindPeerConnection(connection);
+        });
+        state.peer.on('error', () => {
+          if (state.view === 'waiting') {
+            document.getElementById('waiting-fallback-box').classList.remove('hidden');
+            document.getElementById('waiting-status-badge').innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Tentando conexão direta...`;
+          }
+        });
+      } catch (e) {
+        document.getElementById('waiting-fallback-box').classList.remove('hidden');
+      }
+    }
+
+    function bindPeerConnection(connection) {
+      connection.on('open', () => {
+        if (!state.isHost) {
+          sendNet({ type: 'hello', name: state.p1Name });
+        }
+      });
+      connection.on('data', (data) => handleNetMessage(data));
+      connection.on('close', () => {
+        if (state.view === 'game') {
+          showToast('O adversário desconectou da sala.', 'error');
+          document.getElementById('header-conn-dot').className = 'w-2 h-2 rounded-full bg-rose-500';
+        }
+      });
+    }
+
+    function handleNetMessage(msg) {
+      if (!msg || !msg.type) return;
+
+      switch (msg.type) {
+        case 'hello': {
+          // Host receives guest hello
+          if (!state.isHost) return;
+          state.p2Name = msg.name || 'Amigo';
+          sendNet({
+            type: 'welcome',
+            hostName: state.p1Name,
+            deckId: state.deckId,
+            seriesTotal: state.seriesTotal,
+            estrelaRule: state.estrelaRule,
+            autoAssist: state.autoAssist
+          });
+          showToast(`${state.p2Name} entrou na sala!`, 'success');
+          Sound.yes();
+          startMatch();
+          break;
+        }
+        case 'welcome': {
+          // Guest receives host config
+          if (state.isHost) return;
+          state.p2Name = msg.hostName || 'Anfitrião';
+          state.deckId = msg.deckId || 'classic';
+          state.seriesTotal = msg.seriesTotal || 1;
+          state.seriesTarget = Math.ceil(state.seriesTotal / 2);
+          state.estrelaRule = !!msg.estrelaRule;
+          state.autoAssist = !!msg.autoAssist;
+          showToast(`Conectado à sala de ${state.p2Name}!`, 'success');
+          Sound.yes();
+          startMatch();
+          break;
+        }
+        case 'secret_picked': {
+          state.secrets[1] = msg.charId;
+          addLog('system', `${state.p2Name} escolheu o personagem secreto!`);
+          if (state.secrets[0] && state.secrets[1]) {
+            beginActiveRound();
+          } else {
+            renderGameUI();
+          }
+          break;
+        }
+        case 'ask': {
+          state.pendingQuestion = { id: msg.qId || null, text: msg.text, isPreset: !!msg.qId, asker: 1 };
+          state.phase = 'answer';
+          Sound.ask();
+          addLog('question', `${state.p2Name} perguntou: "${msg.text}"`);
+          renderGameUI();
+          break;
+        }
+        case 'answer': {
+          state.lastReceivedAnswer = {
+            qId: state.pendingQuestion ? state.pendingQuestion.id : null,
+            text: state.pendingQuestion ? state.pendingQuestion.text : '',
+            answer: !!msg.answer
+          };
+          state.pendingQuestion = null;
+          state.phase = 'eliminate';
+          if (msg.answer) Sound.yes(); else Sound.no();
+          addLog(msg.answer ? 'yes' : 'no', `${state.p2Name} respondeu: ${msg.answer ? 'SIM!' : 'NÃO!'}`);
+          renderGameUI();
+          break;
+        }
+        case 'end_turn': {
+          state.currentTurn = 0;
+          state.phase = 'ask';
+          Sound.pop();
+          renderGameUI();
+          break;
+        }
+        case 'board_sync': {
+          state.eliminated[1] = new Set(msg.eliminated || []);
+          renderOpponentDots();
+          break;
+        }
+        case 'guess': {
+          const mySecret = getDeck().find(c => c.id === state.secrets[0]);
+          const guessed = getDeck().find(c => c.id === msg.charId);
+          const oppWon = mySecret && guessed && mySecret.id === guessed.id;
+          addLog('system', `${state.p2Name} arriscou o palpite final: ${guessed ? guessed.name : '?'}!`);
+          finishRound(oppWon ? 1 : 0, `${state.p2Name} arriscou em ${guessed ? guessed.name : '?'} e ${oppWon ? 'acertou!' : 'errou!'}`);
+          break;
+        }
+        case 'chat': {
+          addLog('chat', `${state.p2Name}: ${msg.text}`);
+          Sound.pop();
+          if (state.activeTab !== 'log') {
+            state.unreadLogs += 1;
+            document.getElementById('chat-unread-dot').classList.remove('hidden');
+          }
+          break;
+        }
+        case 'emoji': {
+          spawnFloatingEmoji(msg.emoji);
+          Sound.pop();
+          break;
+        }
+        case 'next_round': {
+          document.getElementById('modal-result').classList.add('hidden');
+          if (msg.resetSeries) {
+            state.scores = [0, 0];
+            state.roundNum = 1;
+          } else {
+            state.roundNum += 1;
+          }
+          initRound();
+          break;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 6. GAME FLOW & LOGIC
+    // =========================================================================
+    function readLobbySettings() {
+      const nameInput = document.getElementById('input-player-name').value.trim();
+      state.p1Name = nameInput || 'Jogador 1';
+      state.deckId = document.getElementById('select-deck').value;
+      state.seriesTotal = parseInt(document.getElementById('select-series').value, 10) || 1;
+      state.seriesTarget = Math.ceil(state.seriesTotal / 2);
+      state.estrelaRule = document.getElementById('toggle-estrela-rule').checked;
+      state.autoAssist = document.getElementById('toggle-auto-assist').checked;
+      try { localStorage.setItem('cara_a_cara_name', state.p1Name); } catch (e) {}
+    }
+
+    function startMatch() {
+      state.roundNum = 1;
+      state.scores = [0, 0];
+      state.logs = [];
+      state.unreadLogs = 0;
+      document.getElementById('chat-unread-dot').classList.add('hidden');
+      switchView('game');
+      initRound();
+    }
+
+    function initRound() {
+      state.phase = 'pick';
+      state.secrets = [null, null];
+      state.eliminated = [new Set(), new Set()];
+      state.flipHistory = [[], []];
+      state.askedQuestionIds = [new Set(), new Set()];
+      state.pendingQuestion = null;
+      state.lastReceivedAnswer = null;
+      state.guessMode = false;
+      state.pendingGuessChar = null;
+      state.myTurnsAsked = 0;
+      state.oppTurnsAsked = 0;
+      state.localActivePlayer = 0;
+      state.activeCategory = 'Todos';
+
+      // Alternate who starts each round (Online: host starts odd rounds)
+      if (state.mode === 'online') {
+        const hostStarts = state.roundNum % 2 === 1;
+        state.currentTurn = (state.isHost === hostStarts) ? 0 : 1;
+      } else {
+        state.currentTurn = (state.roundNum % 2 === 1) ? 0 : 1;
+      }
+
+      if (state.mode === 'ai') {
+        const deck = getDeck();
+        state.secrets[1] = deck[Math.floor(Math.random() * deck.length)].id;
+      }
+
+      addLog('system', `--- Rodada ${state.roundNum} iniciada! Escolham seus personagens secretos. ---`);
+      renderGameUI();
+    }
+
+    function pickSecretCharacter(charId) {
+      const idx = getMyIndex();
+      state.secrets[idx] = charId;
+      Sound.yes();
+      const ch = getDeck().find(c => c.id === charId);
+
+      if (state.mode === 'online') {
+        sendNet({ type: 'secret_picked', charId });
+        addLog('system', `Você escolheu ${ch.name} como seu personagem secreto.`);
+        if (state.secrets[0] && state.secrets[1]) {
+          beginActiveRound();
+        } else {
+          renderGameUI();
+        }
+      } else if (state.mode === 'ai') {
+        addLog('system', `Você escolheu ${ch.name}. A IA também já escolheu!`);
+        beginActiveRound();
+      } else if (state.mode === 'local') {
+        if (idx === 0) {
+          showPrivacyCurtain(state.p2Name, 'Agora é a vez de escolher o personagem secreto!', () => {
+            state.localActivePlayer = 1;
+            renderGameUI();
+          });
+        } else {
+          const starter = state.currentTurn;
+          const starterName = starter === 0 ? state.p1Name : state.p2Name;
+          showPrivacyCurtain(starterName, 'Ambos escolheram! Hora da primeira pergunta.', () => {
+            state.localActivePlayer = starter;
+            beginActiveRound();
+          });
+        }
+      }
+    }
+
+    function beginActiveRound() {
+      if (state.mode === 'local') {
+        state.phase = 'ask';
+      } else if (state.mode === 'online') {
+        state.phase = state.currentTurn === 0 ? 'ask' : 'wait_answer';
+      } else {
+        // AI mode
+        if (state.currentTurn === 0) {
+          state.phase = 'ask';
+        } else {
+          state.phase = 'wait_answer';
+          setTimeout(aiTakeTurn, 900);
+        }
+      }
+      renderGameUI();
+    }
+
+    function toggleCardFlip(charId) {
+      if (state.phase === 'pick') {
+        pickSecretCharacter(charId);
+        return;
+      }
+      if (state.phase === 'round_over') return;
+
+      const idx = getMyIndex();
+      if (state.guessMode) {
+        if (state.eliminated[idx].has(charId)) {
+          showToast('Esta carta já está abaixada. Escolha um suspeito em pé!', 'warn');
+          return;
+        }
+        openConfirmGuess(charId);
+        return;
+      }
+
+      if (state.eliminated[idx].has(charId)) {
+        state.eliminated[idx].delete(charId);
+        Sound.flipUp();
+      } else {
+        state.eliminated[idx].add(charId);
+        state.flipHistory[idx].push(charId);
+        Sound.flipDown();
+      }
+
+      if (state.mode === 'online') {
+        sendNet({ type: 'board_sync', eliminated: Array.from(state.eliminated[0]) });
+      }
+      renderBoard();
+      updateBoardCounts();
+    }
+
+    function askPresetQuestion(qId) {
+      const q = getQuestions().find(item => item.id === qId);
+      if (!q) return;
+
+      const idx = getMyIndex();
+      const turnsAsked = idx === 0 ? state.myTurnsAsked : state.oppTurnsAsked;
+      if (state.estrelaRule && state.deckId === 'classic' && q.isGender && turnsAsked === 0) {
+        showToast('Regra Estrela: você não pode perguntar o gênero na 1ª rodada!', 'warn');
+        return;
+      }
+
+      state.askedQuestionIds[idx].add(q.id);
+      submitQuestion({ id: q.id, text: q.text, isPreset: true, asker: idx });
+    }
+
+    function askCustomQuestion() {
+      const input = document.getElementById('input-custom-question');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      submitQuestion({ id: null, text, isPreset: false, asker: getMyIndex() });
+    }
+
+    function submitQuestion(qObj) {
+      const idx = getMyIndex();
+      if (idx === 0) state.myTurnsAsked += 1; else state.oppTurnsAsked += 1;
+
+      state.pendingQuestion = qObj;
+      state.guessMode = false;
+      Sound.ask();
+      const askerName = idx === 0 ? state.p1Name : state.p2Name;
+      addLog('question', `${askerName} perguntou: "${qObj.text}"`);
+
+      if (state.mode === 'ai') {
+        state.phase = 'wait_answer';
+        renderGameUI();
+        setTimeout(() => {
+          const oppChar = getDeck().find(c => c.id === state.secrets[1]);
+          const qDef = getQuestions().find(item => item.id === qObj.id);
+          const ans = qDef ? !!qDef.fn(oppChar) : false;
+          state.lastReceivedAnswer = { qId: qObj.id, text: qObj.text, answer: ans };
+          state.pendingQuestion = null;
+          state.phase = 'eliminate';
+          if (ans) Sound.yes(); else Sound.no();
+          addLog(ans ? 'yes' : 'no', `${state.p2Name} respondeu: ${ans ? 'SIM!' : 'NÃO!'}`);
+          renderGameUI();
+        }, 700);
+      } else if (state.mode === 'online') {
+        state.phase = 'wait_answer';
+        sendNet({ type: 'ask', qId: qObj.id, text: qObj.text });
+        renderGameUI();
+      } else if (state.mode === 'local') {
+        const responderIdx = 1 - idx;
+        const responderName = responderIdx === 0 ? state.p1Name : state.p2Name;
+        showPrivacyCurtain(responderName, `Responda à pergunta: "${qObj.text}"`, () => {
+          state.localActivePlayer = responderIdx;
+          state.phase = 'answer';
+          renderGameUI();
+        });
+      }
+    }
+
+    function answerIncomingQuestion(ansBool) {
+      const q = state.pendingQuestion;
+      if (!q) return;
+      const idx = getMyIndex();
+      const responderName = idx === 0 ? state.p1Name : state.p2Name;
+
+      if (ansBool) Sound.yes(); else Sound.no();
+      addLog(ansBool ? 'yes' : 'no', `${responderName} respondeu: ${ansBool ? 'SIM!' : 'NÃO!'}`);
+
+      if (state.mode === 'online') {
+        sendNet({ type: 'answer', answer: ansBool });
+        state.pendingQuestion = null;
+        state.phase = 'wait_answer';
+        renderGameUI();
+      } else if (state.mode === 'ai') {
+        // Player answered AI's question -> AI eliminates cards
+        state.pendingQuestion = null;
+        aiProcessAnswer(q, ansBool);
+      } else if (state.mode === 'local') {
+        const askerIdx = q.asker;
+        const askerName = askerIdx === 0 ? state.p1Name : state.p2Name;
+        state.lastReceivedAnswer = { qId: q.id, text: q.text, answer: ansBool };
+        state.pendingQuestion = null;
+        showPrivacyCurtain(askerName, `${responderName} respondeu ${ansBool ? 'SIM!' : 'NÃO!'} Hora de abaixar suas cartas.`, () => {
+          state.localActivePlayer = askerIdx;
+          state.phase = 'eliminate';
+          renderGameUI();
+        });
+      }
+    }
+
+    function endMyTurn() {
+      state.guessMode = false;
+      state.lastReceivedAnswer = null;
+
+      if (state.mode === 'online') {
+        state.currentTurn = 1;
+        state.phase = 'wait_answer';
+        sendNet({ type: 'end_turn' });
+        renderGameUI();
+      } else if (state.mode === 'ai') {
+        state.currentTurn = 1;
+        state.phase = 'wait_answer';
+        renderGameUI();
+        setTimeout(aiTakeTurn, 850);
+      } else if (state.mode === 'local') {
+        const nextIdx = 1 - state.localActivePlayer;
+        state.currentTurn = nextIdx;
+        const nextName = nextIdx === 0 ? state.p1Name : state.p2Name;
+        showPrivacyCurtain(nextName, 'É a sua vez de fazer uma pergunta!', () => {
+          state.localActivePlayer = nextIdx;
+          state.phase = 'ask';
+          renderGameUI();
+        });
+      }
+    }
+
+    function autoEliminateFromLastAnswer() {
+      const la = state.lastReceivedAnswer;
+      if (!la || !la.qId) {
+        showToast('Auto-eliminação só funciona em perguntas de filtro rápido.', 'warn');
+        return;
+      }
+      const qDef = getQuestions().find(q => q.id === la.qId);
+      if (!qDef) return;
+
+      const idx = getMyIndex();
+      let count = 0;
+      getDeck().forEach(ch => {
+        if (state.eliminated[idx].has(ch.id)) return;
+        const matches = !!qDef.fn(ch);
+        if (matches !== la.answer) {
+          state.eliminated[idx].add(ch.id);
+          state.flipHistory[idx].push(ch.id);
+          count++;
+        }
+      });
+
+      if (count > 0) {
+        Sound.flipDown();
+        showToast(`${count} carta(s) eliminada(s) automaticamente!`, 'success');
+        if (state.mode === 'online') {
+          sendNet({ type: 'board_sync', eliminated: Array.from(state.eliminated[0]) });
+        }
+        renderBoard();
+        updateBoardCounts();
+      } else {
+        showToast('Nenhuma carta nova para eliminar com esta pista.', 'info');
+      }
+    }
+
+    // =========================================================================
+    // 7. SMART AI ENGINE (Easy / Medium / Hard Information Gain)
+    // =========================================================================
+    function aiTakeTurn() {
+      if (state.view !== 'game' || state.phase === 'round_over') return;
+      const deck = getDeck();
+      const remaining = deck.filter(c => !state.eliminated[1].has(c.id));
+
+      // If AI narrowed down to 1 character (or 2 on Hard with high confidence), make final guess!
+      if (remaining.length === 1 || (remaining.length === 2 && state.aiDifficulty === 'hard' && Math.random() < 0.45)) {
+        const guess = remaining[Math.floor(Math.random() * remaining.length)];
+        const playerSecret = deck.find(c => c.id === state.secrets[0]);
+        const aiWon = playerSecret && guess.id === playerSecret.id;
+        addLog('system', `${state.p2Name} arriscou o palpite final: ${guess.name}!`);
+        finishRound(aiWon ? 1 : 0, `${state.p2Name} arriscou em ${guess.name} e ${aiWon ? 'acertou!' : 'errou!'}`);
+        return;
+      }
+
+      // Filter valid questions
+      const candidates = getQuestions().filter(q => {
+        if (state.askedQuestionIds[1].has(q.id)) return false;
+        if (state.estrelaRule && state.deckId === 'classic' && q.isGender && state.oppTurnsAsked === 0) return false;
+        const yesCount = remaining.filter(c => q.fn(c)).length;
+        return yesCount > 0 && yesCount < remaining.length;
+      });
+
+      if (candidates.length === 0) {
+        const guess = remaining[Math.floor(Math.random() * remaining.length)];
+        const playerSecret = deck.find(c => c.id === state.secrets[0]);
+        const aiWon = playerSecret && guess.id === playerSecret.id;
+        finishRound(aiWon ? 1 : 0, `${state.p2Name} arriscou em ${guess.name} e ${aiWon ? 'acertou!' : 'errou!'}`);
+        return;
+      }
+
+      let chosen;
+      if (state.aiDifficulty === 'hard') {
+        // Maximize information gain (split closest to 50/50)
+        candidates.sort((a, b) => {
+          const ya = remaining.filter(c => a.fn(c)).length;
+          const yb = remaining.filter(c => b.fn(c)).length;
+          return Math.abs(ya - remaining.length / 2) - Math.abs(yb - remaining.length / 2);
+        });
+        chosen = candidates[0];
+      } else if (state.aiDifficulty === 'medium') {
+        candidates.sort((a, b) => {
+          const ya = remaining.filter(c => a.fn(c)).length;
+          const yb = remaining.filter(c => b.fn(c)).length;
+          return Math.abs(ya - remaining.length / 2) - Math.abs(yb - remaining.length / 2);
+        });
+        const topPool = candidates.slice(0, Math.min(4, candidates.length));
+        chosen = topPool[Math.floor(Math.random() * topPool.length)];
+      } else {
+        chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      }
+
+      state.askedQuestionIds[1].add(chosen.id);
+      state.oppTurnsAsked += 1;
+      state.pendingQuestion = { id: chosen.id, text: chosen.text, isPreset: true, asker: 1 };
+      state.phase = 'answer';
+      Sound.ask();
+      addLog('question', `${state.p2Name} perguntou: "${chosen.text}"`);
+      renderGameUI();
+    }
+
+    function aiProcessAnswer(qObj, ansBool) {
+      const qDef = getQuestions().find(q => q.id === qObj.id);
+      if (qDef) {
+        getDeck().forEach(ch => {
+          if (state.eliminated[1].has(ch.id)) return;
+          if (!!qDef.fn(ch) !== ansBool) {
+            state.eliminated[1].add(ch.id);
+          }
+        });
+      }
+      renderOpponentDots();
+      state.currentTurn = 0;
+      state.phase = 'ask';
+      renderGameUI();
+    }
+
+    // =========================================================================
+    // 8. FINAL GUESS & ROUND END
+    // =========================================================================
+    function openConfirmGuess(charId) {
+      const ch = getDeck().find(c => c.id === charId);
+      if (!ch) return;
+      state.pendingGuessChar = ch;
+      document.getElementById('confirm-guess-art').innerHTML = renderCharacterSVG(ch, state.deckId);
+      document.getElementById('confirm-guess-name').textContent = ch.name;
+      document.getElementById('modal-confirm-guess').classList.remove('hidden');
+    }
+
+    function executeFinalGuess() {
+      const ch = state.pendingGuessChar;
+      document.getElementById('modal-confirm-guess').classList.add('hidden');
+      if (!ch) return;
+
+      const idx = getMyIndex();
+      const oppIdx = 1 - idx;
+      const oppSecret = getDeck().find(c => c.id === state.secrets[oppIdx]);
+      const isCorrect = oppSecret && oppSecret.id === ch.id;
+
+      if (state.mode === 'online') {
+        sendNet({ type: 'guess', charId: ch.id });
+      }
+
+      const myName = idx === 0 ? state.p1Name : state.p2Name;
+      addLog('system', `${myName} arriscou em ${ch.name}!`);
+      finishRound(isCorrect ? idx : oppIdx, `${myName} arriscou em ${ch.name} e ${isCorrect ? 'acertou em cheio!' : 'errou o palpite!'}`);
+    }
+
+    function finishRound(winnerIdx, reasonText) {
+      state.phase = 'round_over';
+      state.guessMode = false;
+      state.scores[winnerIdx] += 1;
+
+      const p1Secret = getDeck().find(c => c.id === state.secrets[0]);
+      const p2Secret = getDeck().find(c => c.id === state.secrets[1]);
+
+      const seriesFinished = state.scores[0] >= state.seriesTarget || state.scores[1] >= state.seriesTarget;
+      const iWon = state.mode === 'local' ? true : (winnerIdx === 0);
+
+      if (state.mode !== 'local') {
+        if (seriesFinished) saveStats(winnerIdx === 0);
+      }
+
+      if (iWon) {
+        Sound.win();
+        if (typeof confetti === 'function') {
+          confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+        }
+      } else {
+        Sound.lose();
+      }
+
+      const winnerName = winnerIdx === 0 ? state.p1Name : state.p2Name;
+      const badgeEl = document.getElementById('result-badge');
+      badgeEl.textContent = seriesFinished ? 'Campeão da Série!' : 'Fim da Rodada!';
+      badgeEl.className = iWon
+        ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+        : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase bg-rose-500/20 text-rose-300 border border-rose-500/40';
+
+      document.getElementById('result-title').textContent = seriesFinished
+        ? `${winnerName} venceu a série!`
+        : `${winnerName} venceu a rodada!`;
+      document.getElementById('result-subtitle').textContent = reasonText;
+
+      document.getElementById('result-p1-label').textContent = `Carta de ${state.p1Name}`;
+      document.getElementById('result-p2-label').textContent = `Carta de ${state.p2Name}`;
+      document.getElementById('result-p1-art').innerHTML = p1Secret ? renderCharacterSVG(p1Secret, state.deckId) : '';
+      document.getElementById('result-p2-art').innerHTML = p2Secret ? renderCharacterSVG(p2Secret, state.deckId) : '';
+      document.getElementById('result-p1-char').textContent = p1Secret ? p1Secret.name : '---';
+      document.getElementById('result-p2-char').textContent = p2Secret ? p2Secret.name : '---';
+
+      const turns = Math.max(1, state.myTurnsAsked);
+      const rating = turns <= 4 ? 'S+' : turns <= 6 ? 'A+' : turns <= 8 ? 'A' : 'B';
+      document.getElementById('result-stat-turns').textContent = state.myTurnsAsked;
+      document.getElementById('result-stat-score').textContent = `${state.scores[0]} × ${state.scores[1]}`;
+      document.getElementById('result-stat-rating').textContent = rating;
+
+      const btnNext = document.getElementById('btn-next-round');
+      btnNext.textContent = seriesFinished ? 'Jogar Revanche' : 'Próxima Rodada';
+      btnNext.dataset.resetSeries = seriesFinished ? '1' : '0';
+
+      document.getElementById('modal-result').classList.remove('hidden');
+      renderGameUI();
+    }
+
+    function showPrivacyCurtain(playerName, subtitle, onReady) {
+      document.getElementById('privacy-player-title').textContent = `Passe o aparelho para ${playerName}`;
+      document.getElementById('privacy-subtitle').textContent = subtitle;
+      const modal = document.getElementById('modal-privacy');
+      modal.classList.remove('hidden');
+      const btn = document.getElementById('btn-privacy-ready');
+      btn.onclick = () => {
+        modal.classList.add('hidden');
+        Sound.pop();
+        onReady();
+      };
+    }
+
+    // =========================================================================
+    // 9. RENDERING FUNCTIONS
+    // =========================================================================
+    function renderLobbyPreview() {
+      const deckId = document.getElementById('select-deck').value;
+      const deck = deckId === 'animals' ? ANIMAL_CHARS : CLASSIC_CHARS;
+      document.getElementById('lobby-preview-title').textContent =
+        deckId === 'animals' ? 'Prévia do Baralho Reino Animal' : 'Prévia do Baralho Clássico';
+      const grid = document.getElementById('lobby-preview-grid');
+      grid.innerHTML = deck.slice(0, 6).map(ch => `
+        <div class="rounded-xl overflow-hidden bg-slate-800 border border-slate-700/80 shadow">
+          <div class="aspect-square">${renderCharacterSVG(ch, deckId)}</div>
+          <div class="py-1 text-center text-[11px] font-extrabold text-white bg-slate-900/90">${ch.name}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderGameUI() {
+      // HUD Scores & Names
+      document.getElementById('hud-p1-name').textContent = state.p1Name;
+      document.getElementById('hud-p2-name').textContent = state.p2Name;
+      document.getElementById('hud-p1-score').textContent = state.scores[0];
+      document.getElementById('hud-p2-score').textContent = state.scores[1];
+      document.getElementById('hud-round-num').textContent = state.roundNum;
+      document.getElementById('hud-series-label').textContent =
+        state.seriesTotal === 1 ? '• Partida Única' : `• Melhor de ${state.seriesTotal}`;
+
+      // My secret card pill
+      const idx = getMyIndex();
+      const mySecret = getDeck().find(c => c.id === state.secrets[idx]);
+      if (mySecret) {
+        document.getElementById('hud-secret-thumb').innerHTML = renderCharacterSVG(mySecret, state.deckId);
+        document.getElementById('hud-secret-name').textContent = mySecret.name;
+      } else {
+        document.getElementById('hud-secret-thumb').innerHTML = '?';
+        document.getElementById('hud-secret-name').textContent = 'Escolher...';
+      }
+
+      // Pick phase banner
+      const isPicking = state.phase === 'pick' && !state.secrets[idx];
+      document.getElementById('pick-phase-banner').classList.toggle('hidden', !isPicking);
+      if (isPicking) {
+        const who = idx === 0 ? state.p1Name : state.p2Name;
+        document.getElementById('pick-phase-title').textContent =
+          state.mode === 'local' ? `${who}: escolha seu personagem secreto` : 'Escolha seu Personagem Secreto';
+      }
+
+      // Turn Banner
+      const banner = document.getElementById('turn-banner');
+      const bannerText = document.getElementById('turn-banner-text');
+      const activeName = idx === 0 ? state.p1Name : state.p2Name;
+      const oppName = idx === 0 ? state.p2Name : state.p1Name;
+
+      if (state.phase === 'pick') {
+        banner.className = 'px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold flex items-center gap-2 bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        bannerText.textContent = state.secrets[idx] ? `Aguardando ${oppName} escolher...` : 'Escolha seu personagem secreto!';
+      } else if (state.phase === 'ask') {
+        banner.className = 'px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold flex items-center gap-2 bg-blue-600/25 text-blue-200 border border-blue-400/50';
+        bannerText.textContent = state.mode === 'local' ? `Vez de ${activeName} perguntar!` : 'Sua vez de perguntar!';
+      } else if (state.phase === 'answer') {
+        banner.className = 'px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold flex items-center gap-2 bg-rose-600/25 text-rose-200 border border-rose-400/50 animate-pulse';
+        bannerText.textContent = `Responda à pergunta de ${oppName}!`;
+      } else if (state.phase === 'eliminate') {
+        banner.className = 'px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold flex items-center gap-2 bg-emerald-600/25 text-emerald-200 border border-emerald-400/50';
+        bannerText.textContent = 'Abaixe as cartas e passe a vez!';
+      } else if (state.phase === 'wait_answer') {
+        banner.className = 'px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold flex items-center gap-2 bg-slate-800 text-slate-300 border border-slate-600';
+        bannerText.textContent = `Aguardando ${oppName}...`;
+      } else {
+        banner.className = 'px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold flex items-center gap-2 bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        bannerText.textContent = 'Rodada encerrada!';
+      }
+
+      renderBoard();
+      updateBoardCounts();
+      renderOpponentDots();
+      renderActionPanel();
+      renderLogs();
+    }
+
+    function renderBoard() {
+      const grid = document.getElementById('board-grid');
+      const idx = getMyIndex();
+      const elim = state.eliminated[idx];
+      const deck = getDeck();
+
+      grid.innerHTML = deck.map(ch => {
+        const isElim = elim.has(ch.id);
+        const isMySecret = state.secrets[idx] === ch.id && state.phase === 'pick';
+        const guessCls = state.guessMode ? 'guess-mode' : '';
+        return `
+          <button data-char-id="${ch.id}" class="tile-card tile-perspective group relative rounded-xl focus:outline-none ${isElim ? 'eliminated' : ''} ${guessCls}">
+            <div class="tile-inner rounded-xl overflow-hidden bg-slate-800 border-2 ${isMySecret ? 'border-amber-400' : state.guessMode && !isElim ? 'border-amber-400' : 'border-slate-700 hover:border-blue-400'} shadow-md transition-colors">
+              <div class="aspect-square w-full overflow-hidden">
+                ${renderCharacterSVG(ch, state.deckId)}
+              </div>
+              <div class="px-1 py-1 text-center text-[11px] sm:text-xs font-extrabold truncate ${isElim ? 'bg-slate-900 text-slate-500' : 'bg-slate-900/95 text-white'}">
+                ${ch.name}
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.tile-card').forEach(btn => {
+        btn.addEventListener('click', () => toggleCardFlip(btn.dataset.charId));
+      });
+    }
+
+    function updateBoardCounts() {
+      const idx = getMyIndex();
+      const remaining = getDeck().length - state.eliminated[idx].size;
+      document.getElementById('board-remaining-count').textContent = remaining;
+      document.getElementById('guess-mode-chip').classList.toggle('hidden', !state.guessMode);
+
+      const showAuto = state.autoAssist && state.phase === 'eliminate' && state.lastReceivedAnswer && state.lastReceivedAnswer.qId;
+      document.getElementById('btn-auto-eliminate').classList.toggle('hidden', !showAuto);
+      document.getElementById('btn-auto-eliminate').classList.toggle('flex', !!showAuto);
+    }
+
+    function renderOpponentDots() {
+      const oppIdx = getOppIndex();
+      const elim = state.eliminated[oppIdx];
+      const deck = getDeck();
+      const remaining = deck.length - elim.size;
+      document.getElementById('hud-opp-remaining').textContent = remaining;
+      const dotsEl = document.getElementById('opp-mini-dots');
+      dotsEl.innerHTML = deck.map(ch => {
+        const down = elim.has(ch.id);
+        return `<span class="w-1.5 h-1.5 rounded-full ${down ? 'bg-slate-700' : 'bg-rose-400'}"></span>`;
+      }).join('');
+    }
+
+    function renderActionPanel() {
+      const elWait = document.getElementById('action-state-waiting');
+      const elAnswer = document.getElementById('action-state-answer');
+      const elAsk = document.getElementById('action-state-ask');
+      const elElim = document.getElementById('action-state-eliminate');
+      const guessWrap = document.getElementById('final-guess-wrapper');
+
+      [elWait, elAnswer, elAsk, elElim].forEach(el => el.classList.add('hidden'));
+      guessWrap.classList.add('hidden');
+
+      const idx = getMyIndex();
+      const oppName = idx === 0 ? state.p2Name : state.p1Name;
+
+      if (state.phase === 'pick' || state.phase === 'wait_answer' || state.phase === 'round_over') {
+        elWait.classList.remove('hidden');
+        document.getElementById('action-waiting-msg').textContent =
+          state.phase === 'pick'
+            ? (state.secrets[idx] ? `Aguardando ${oppName} escolher o personagem...` : 'Selecione sua carta secreta no tabuleiro!')
+            : state.phase === 'round_over'
+              ? 'Rodada finalizada!'
+              : `Aguardando jogada de ${oppName}...`;
+      } else if (state.phase === 'answer') {
+        elAnswer.classList.remove('hidden');
+        const q = state.pendingQuestion;
+        document.getElementById('incoming-question-text').textContent = q ? `"${q.text}"` : '';
+        const myChar = getDeck().find(c => c.id === state.secrets[idx]);
+        if (myChar) {
+          document.getElementById('answer-secret-art').innerHTML = renderCharacterSVG(myChar, state.deckId);
+          document.getElementById('answer-secret-name').textContent = myChar.name;
+          const qDef = q && q.id ? getQuestions().find(item => item.id === q.id) : null;
+          document.getElementById('answer-trait-hint').textContent = qDef
+            ? `Dica: para ${myChar.name}, a resposta é ${qDef.fn(myChar) ? 'SIM' : 'NÃO'}.`
+            : 'Observe seu personagem e responda com sinceridade!';
+        }
+      } else if (state.phase === 'ask') {
+        elAsk.classList.remove('hidden');
+        guessWrap.classList.remove('hidden');
+        renderQuestionControls();
+      } else if (state.phase === 'eliminate') {
+        elElim.classList.remove('hidden');
+        guessWrap.classList.remove('hidden');
+        const la = state.lastReceivedAnswer;
+        if (la) {
+          const card = document.getElementById('last-answer-card');
+          card.className = la.answer
+            ? 'p-3.5 rounded-xl border bg-emerald-500/15 border-emerald-500/40 text-emerald-200 space-y-1'
+            : 'p-3.5 rounded-xl border bg-rose-500/15 border-rose-500/40 text-rose-200 space-y-1';
+          document.getElementById('last-answer-q').textContent = `"${la.text}"`;
+          document.getElementById('last-answer-val').textContent = la.answer ? 'SIM!' : 'NÃO!';
+        }
+      }
+
+      document.getElementById('btn-guess-label').textContent = state.guessMode
+        ? 'Cancelar Modo Palpite'
+        : 'Arriscar Palpite Final!';
+    }
+
+    function renderQuestionControls() {
+      const questions = getQuestions();
+      const idx = getMyIndex();
+      const turnsAsked = idx === 0 ? state.myTurnsAsked : state.oppTurnsAsked;
+      const genderLocked = state.estrelaRule && state.deckId === 'classic' && turnsAsked === 0;
+      document.getElementById('estrela-rule-warning').classList.toggle('hidden', !genderLocked);
+
+      // Categories
+      const cats = ['Todos', ...new Set(questions.map(q => q.cat))];
+      if (!cats.includes(state.activeCategory)) state.activeCategory = 'Todos';
+
+      const catContainer = document.getElementById('question-categories');
+      catContainer.innerHTML = cats.map(c => `
+        <button data-cat="${c}" class="cat-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${state.activeCategory === c ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">
+          ${c}
+        </button>
+      `).join('');
+      catContainer.querySelectorAll('.cat-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeCategory = btn.dataset.cat;
+          renderQuestionControls();
+        });
+      });
+
+      // Filtered questions
+      const filtered = state.activeCategory === 'Todos'
+        ? questions
+        : questions.filter(q => q.cat === state.activeCategory);
+
+      const listEl = document.getElementById('preset-questions-list');
+      listEl.innerHTML = filtered.map(q => {
+        const alreadyAsked = state.askedQuestionIds[idx].has(q.id);
+        const blocked = genderLocked && q.isGender;
+        return `
+          <button data-qid="${q.id}" ${alreadyAsked || blocked ? 'disabled' : ''}
+            class="preset-q-btn w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 border transition-all
+            ${alreadyAsked ? 'bg-slate-900/40 border-slate-800 text-slate-500 line-through cursor-not-allowed'
+              : blocked ? 'bg-amber-500/5 border-amber-500/20 text-amber-300/50 cursor-not-allowed'
+              : 'bg-slate-900/80 hover:bg-blue-600/20 border-slate-700 hover:border-blue-400/60 text-slate-100'}">
+            <span>${q.text}</span>
+            <span class="text-[10px] uppercase font-bold ${alreadyAsked ? 'text-slate-600' : blocked ? 'text-amber-400/60' : 'text-blue-400'}">
+              ${alreadyAsked ? 'Feita' : blocked ? '2ª rod.' : 'Perguntar'}
+            </span>
+          </button>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('.preset-q-btn:not([disabled])').forEach(btn => {
+        btn.addEventListener('click', () => askPresetQuestion(btn.dataset.qid));
+      });
+
+      // Custom question box (hide in AI mode since AI can only evaluate structured traits)
+      document.getElementById('custom-question-box').classList.toggle('hidden', state.mode === 'ai');
+    }
+
+    function addLog(type, text) {
+      const now = new Date();
+      const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      state.logs.push({ type, text, time });
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const container = document.getElementById('log-messages');
+      if (state.logs.length === 0) {
+        container.innerHTML = `<div class="text-center text-slate-500 py-8">O histórico de perguntas e mensagens aparecerá aqui.</div>`;
+        return;
+      }
+      const styles = {
+        system: 'bg-slate-800/70 text-slate-300 border-slate-700/70 text-center',
+        question: 'bg-blue-500/15 text-blue-100 border-blue-500/30',
+        yes: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 font-bold',
+        no: 'bg-rose-500/15 text-rose-200 border-rose-500/30 font-bold',
+        chat: 'bg-indigo-500/15 text-indigo-100 border-indigo-500/30'
+      };
+      container.innerHTML = state.logs.map(l => `
+        <div class="px-3 py-2 rounded-xl border ${styles[l.type] || styles.system}">
+          <span class="text-[10px] opacity-50 mr-1.5">${l.time}</span>
+          <span>${escapeHtml(l.text)}</span>
+        </div>
+      `).join('');
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function switchPanelTab(tabName) {
+      state.activeTab = tabName;
+      const isAct = tabName === 'actions';
+      document.getElementById('tab-panel-actions').classList.toggle('hidden', !isAct);
+      document.getElementById('tab-panel-log').classList.toggle('hidden', isAct);
+
+      document.getElementById('tab-btn-actions').className = isAct
+        ? 'py-2.5 text-xs font-extrabold uppercase tracking-wider text-blue-400 border-b-2 border-blue-500 flex items-center justify-center gap-1.5'
+        : 'py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-400 hover:text-slate-200 border-b-2 border-transparent flex items-center justify-center gap-1.5';
+
+      document.getElementById('tab-btn-log').className = !isAct
+        ? 'py-2.5 text-xs font-extrabold uppercase tracking-wider text-blue-400 border-b-2 border-blue-500 flex items-center justify-center gap-1.5 relative'
+        : 'py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-400 hover:text-slate-200 border-b-2 border-transparent flex items-center justify-center gap-1.5 relative';
+
+      if (!isAct) {
+        state.unreadLogs = 0;
+        document.getElementById('chat-unread-dot').classList.add('hidden');
+        renderLogs();
+      }
+    }
+
+    // =========================================================================
+    // 10. EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    function bindEvents() {
+      // Header controls
+      document.getElementById('btn-home-logo').addEventListener('click', () => {
+        if (state.view !== 'lobby') {
+          cleanupNetwork();
+          switchView('lobby');
+        }
+      });
+
+      document.getElementById('btn-leave-match').addEventListener('click', () => {
+        cleanupNetwork();
+        document.getElementById('modal-result').classList.add('hidden');
+        switchView('lobby');
+      });
+
+      document.getElementById('btn-sound-toggle').addEventListener('click', () => {
+        const isMuted = Sound.toggle();
+        const icon = document.getElementById('icon-sound');
+        icon.setAttribute('data-lucide', isMuted ? 'volume-x' : 'volume-2');
+        icon.className = isMuted ? 'w-4 h-4 text-slate-500' : 'w-4 h-4 text-emerald-400';
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('btn-rules').addEventListener('click', () => {
+        document.getElementById('modal-rules').classList.remove('hidden');
+      });
+      document.getElementById('btn-close-rules').addEventListener('click', () => {
+        document.getElementById('modal-rules').classList.add('hidden');
+      });
+      document.getElementById('btn-ok-rules').addEventListener('click', () => {
+        document.getElementById('modal-rules').classList.add('hidden');
+      });
+
+      document.getElementById('btn-copy-header-code').addEventListener('click', () => copyText(state.roomCode));
+      document.getElementById('btn-copy-waiting-code').addEventListener('click', () => copyText(state.roomCode));
+      document.getElementById('btn-copy-invite-link').addEventListener('click', () => {
+        const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+        if (isHttp && window.location.origin && window.location.origin !== 'null') {
+          const inviteUrl = `${window.location.origin}${window.location.pathname}?sala=${encodeURIComponent(state.roomCode)}`;
+          copyText(inviteUrl);
+        } else {
+          copyText(state.roomCode);
+        }
+      });
+      document.getElementById('btn-cancel-waiting').addEventListener('click', () => {
+        cleanupNetwork();
+        switchView('lobby');
+      });
+
+      // Lobby controls
+      document.getElementById('select-deck').addEventListener('change', renderLobbyPreview);
+
+      document.querySelectorAll('.ai-diff-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.aiDifficulty = btn.dataset.diff;
+          document.querySelectorAll('.ai-diff-btn').forEach(b => {
+            const active = b.dataset.diff === state.aiDifficulty;
+            b.className = active
+              ? 'ai-diff-btn py-1.5 rounded-lg text-xs font-bold border border-amber-400/60 bg-amber-500/20 text-amber-300 transition-colors'
+              : 'ai-diff-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-900 text-slate-400 hover:text-white transition-colors';
+          });
+        });
+      });
+
+      document.getElementById('btn-create-room').addEventListener('click', createOnlineRoom);
+      document.getElementById('btn-join-room').addEventListener('click', () => {
+        joinOnlineRoom(document.getElementById('input-join-code').value);
+      });
+      document.getElementById('input-join-code').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') joinOnlineRoom(e.target.value);
+      });
+
+      document.getElementById('btn-start-ai').addEventListener('click', () => {
+        cleanupNetwork();
+        readLobbySettings();
+        state.mode = 'ai';
+        const diffLabel = { easy: 'Fácil', medium: 'Médio', hard: 'Difícil' }[state.aiDifficulty];
+        state.p2Name = `Bot (${diffLabel})`;
+        startMatch();
+      });
+
+      document.getElementById('btn-start-local').addEventListener('click', () => {
+        cleanupNetwork();
+        readLobbySettings();
+        state.mode = 'local';
+        state.p2Name = document.getElementById('input-p2-name').value.trim() || 'Jogador 2';
+        startMatch();
+      });
+
+      // Gameplay controls
+      document.getElementById('btn-random-secret').addEventListener('click', () => {
+        if (state.phase !== 'pick') return;
+        const deck = getDeck();
+        const rnd = deck[Math.floor(Math.random() * deck.length)];
+        pickSecretCharacter(rnd.id);
+      });
+
+      document.getElementById('btn-undo-flip').addEventListener('click', () => {
+        const idx = getMyIndex();
+        const last = state.flipHistory[idx].pop();
+        if (last && state.eliminated[idx].has(last)) {
+          state.eliminated[idx].delete(last);
+          Sound.flipUp();
+          if (state.mode === 'online') sendNet({ type: 'board_sync', eliminated: Array.from(state.eliminated[0]) });
+          renderBoard();
+          updateBoardCounts();
+        }
+      });
+
+      document.getElementById('btn-reset-board').addEventListener('click', () => {
+        const idx = getMyIndex();
+        if (state.eliminated[idx].size === 0) return;
+        state.eliminated[idx].clear();
+        state.flipHistory[idx] = [];
+        Sound.flipUp();
+        if (state.mode === 'online') sendNet({ type: 'board_sync', eliminated: [] });
+        renderBoard();
+        updateBoardCounts();
+      });
+
+      document.getElementById('btn-auto-eliminate').addEventListener('click', autoEliminateFromLastAnswer);
+
+      document.getElementById('btn-answer-yes').addEventListener('click', () => answerIncomingQuestion(true));
+      document.getElementById('btn-answer-no').addEventListener('click', () => answerIncomingQuestion(false));
+      document.getElementById('btn-end-turn').addEventListener('click', endMyTurn);
+
+      document.getElementById('btn-send-custom-q').addEventListener('click', askCustomQuestion);
+      document.getElementById('input-custom-question').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') askCustomQuestion();
+      });
+
+      document.getElementById('btn-toggle-guess-mode').addEventListener('click', () => {
+        state.guessMode = !state.guessMode;
+        Sound.pop();
+        renderBoard();
+        updateBoardCounts();
+        renderActionPanel();
+      });
+
+      document.getElementById('btn-cancel-guess').addEventListener('click', () => {
+        document.getElementById('modal-confirm-guess').classList.add('hidden');
+      });
+      document.getElementById('btn-confirm-guess').addEventListener('click', executeFinalGuess);
+
+      // Secret card zoom modal
+      document.getElementById('btn-my-secret-pill').addEventListener('click', () => {
+        const idx = getMyIndex();
+        const ch = getDeck().find(c => c.id === state.secrets[idx]);
+        if (!ch) return;
+        document.getElementById('zoom-secret-art').innerHTML = renderCharacterSVG(ch, state.deckId);
+        document.getElementById('zoom-secret-name').textContent = ch.name;
+        document.getElementById('zoom-secret-traits').innerHTML = getTraitTags(ch, state.deckId)
+          .map(t => `<span class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200">${t}</span>`)
+          .join('');
+        document.getElementById('modal-secret-zoom').classList.remove('hidden');
+      });
+      document.getElementById('btn-close-secret-zoom').addEventListener('click', () => {
+        document.getElementById('modal-secret-zoom').classList.add('hidden');
+      });
+
+      // Panel Tabs
+      document.getElementById('tab-btn-actions').addEventListener('click', () => switchPanelTab('actions'));
+      document.getElementById('tab-btn-log').addEventListener('click', () => switchPanelTab('log'));
+
+      // Chat & Emojis
+      function sendChat() {
+        const inp = document.getElementById('input-chat-msg');
+        const txt = inp.value.trim();
+        if (!txt) return;
+        inp.value = '';
+        const myName = getMyIndex() === 0 ? state.p1Name : state.p2Name;
+        addLog('chat', `${myName}: ${txt}`);
+        if (state.mode === 'online') sendNet({ type: 'chat', text: txt });
+      }
+      document.getElementById('btn-send-chat').addEventListener('click', sendChat);
+      document.getElementById('input-chat-msg').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') sendChat();
+      });
+
+      document.querySelectorAll('.emoji-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const emoji = btn.dataset.emoji;
+          spawnFloatingEmoji(emoji);
+          Sound.pop();
+          if (state.mode === 'online') sendNet({ type: 'emoji', emoji });
+        });
+      });
+
+      // Result Modal actions
+      document.getElementById('btn-next-round').addEventListener('click', (e) => {
+        const resetSeries = e.currentTarget.dataset.resetSeries === '1';
+        document.getElementById('modal-result').classList.add('hidden');
+        if (resetSeries) {
+          state.scores = [0, 0];
+          state.roundNum = 1;
+        } else {
+          state.roundNum += 1;
+        }
+        if (state.mode === 'online') {
+          sendNet({ type: 'next_round', resetSeries });
+        }
+        initRound();
+      });
+
+      document.getElementById('btn-result-lobby').addEventListener('click', () => {
+        document.getElementById('modal-result').classList.add('hidden');
+        cleanupNetwork();
+        switchView('lobby');
+      });
+    }
+
+    window.onload = () => {
+      try {
+        const savedName = localStorage.getItem('cara_a_cara_name');
+        if (savedName) document.getElementById('input-player-name').value = savedName;
+      } catch (e) {}
+
+      renderLobbyPreview();
+      renderLobbyStats();
+      bindEvents();
+      if (window.lucide) lucide.createIcons();
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const inviteCode = (params.get('sala') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (inviteCode.length >= 4) {
+          document.getElementById('input-join-code').value = inviteCode;
+          showToast(`Entrando na sala ${inviteCode}...`, 'info');
+          setTimeout(() => joinOnlineRoom(inviteCode), 350);
+        }
+      } catch (e) {}
+    };
+  </script>
+</body>
+</html>
