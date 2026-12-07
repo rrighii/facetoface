@@ -325,7 +325,7 @@ body.boom .screen:not([hidden]){animation:shake .45s}
           <button type="button" data-v="quick">Rápido</button>
           <button type="button" data-v="default">Caprichado</button>
         </div>
-        <p class="hint">Rápido corrige em segundos. Caprichado é mais rigoroso e pode levar até um minuto por rodada.</p>
+        <p class="hint" id="tierHint">Rápido corrige em segundos. Caprichado é mais rigoroso e pode levar até um minuto por rodada.</p>
       </div>
       <div class="actions">
         <button id="btnCreate" class="btn red" type="button">Criar sala</button>
@@ -348,7 +348,7 @@ body.boom .screen:not([hidden]){animation:shake .45s}
         <li><b>Letra.</b> Cada rodada começa com o sorteio de uma letra nova. K, W e Y ficam de fora e nenhuma letra se repete.</li>
         <li><b>45 segundos.</b> Escreva uma palavra para cada tema começando com a letra sorteada.</li>
         <li><b>STOP!</b> Quem preencher os 7 campos pode apertar STOP, e a rodada acaba para todos. Se ninguém apertar, ela acaba quando o tempo zera.</li>
-        <li><b>Correção.</b> O juiz Claude confere se a palavra existe, se é do tema e se está escrita em português correto.</li>
+        <li id="stepJudge"><b>Correção.</b> O juiz Claude confere se a palavra existe, se é do tema e se está escrita em português correto.</li>
         <li><b>10 rodadas.</b> No fim, os pontos de todas as rodadas são somados e sai o campeão.</li>
       </ol>
     </div>
@@ -377,7 +377,7 @@ body.boom .screen:not([hidden]){animation:shake .45s}
     <div class="lcol">
       <div class="hwy"><small>Código da sala</small><b id="lCode">-----</b></div>
       <button id="lCopy" class="btn line" type="button">Copiar código</button>
-      <p class="hint" style="font-size:15px;max-width:44ch">Para seu amigo entrar: compartilhe este jogo com ele pelo botão Compartilhar do Claude (convite por e-mail). Ele abre o jogo com a conta dele, toca em <b>Entrar numa sala</b> e digita o código.</p>
+      <p class="hint" id="lHow" style="font-size:15px;max-width:44ch">Para seu amigo entrar: compartilhe este jogo com ele pelo botão Compartilhar do Claude (convite por e-mail). Ele abre o jogo com a conta dele, toca em <b>Entrar numa sala</b> e digita o código.</p>
     </div>
     <div class="card">
       <h3>Jogadores na sala</h3>
@@ -486,27 +486,30 @@ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()
 const store={get(k,d){try{const v=localStorage.getItem('stopnow.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('stopnow.'+k,JSON.stringify(v))}catch(e){}}};
 
 /* 20 temas clássicos do Stop/Adedonha */
+/* 3º campo = como o juiz-dicionário trata o tema fora do Claude:
+   strict: palavra comum, se não existir é inventada; loose: palavra comum, mas aceita o que não está no dicionário;
+   proper: nome próprio, confere só acentos; name: nome livre, sem conferência */
 const THEMES=[
-  ['Nome','nome próprio de pessoa'],
-  ['CEP','cidade, estado ou país'],
-  ['Animal','qualquer animal'],
-  ['Cor','nome de cor ou tom'],
-  ['Fruta','fruta'],
-  ['Objeto','objeto ou coisa concreta'],
-  ['Marca','marca comercial'],
-  ['Profissão','profissão ou ocupação'],
-  ['Carro','marca ou modelo de carro'],
-  ['Comida','prato ou alimento'],
-  ['Filme ou série','título de filme ou série'],
-  ['Parte do corpo','parte do corpo humano'],
-  ['Esporte','modalidade esportiva'],
-  ['Minha sogra é…','adjetivo que completa a frase "minha sogra é..."'],
-  ['Cantor ou banda','cantor, cantora ou banda'],
-  ['Time de futebol','clube ou seleção de futebol'],
-  ['Bebida','bebida'],
-  ['Instrumento musical','instrumento musical'],
-  ['Flor ou planta','flor, planta ou árvore'],
-  ['Verbo','verbo da língua portuguesa']
+  ['Nome','nome próprio de pessoa','name'],
+  ['CEP','cidade, estado ou país','proper'],
+  ['Animal','qualquer animal','strict'],
+  ['Cor','nome de cor ou tom','strict'],
+  ['Fruta','fruta','strict'],
+  ['Objeto','objeto ou coisa concreta','strict'],
+  ['Marca','marca comercial','proper'],
+  ['Profissão','profissão ou ocupação','strict'],
+  ['Carro','marca ou modelo de carro','proper'],
+  ['Comida','prato ou alimento','loose'],
+  ['Filme ou série','título de filme ou série','proper'],
+  ['Parte do corpo','parte do corpo humano','strict'],
+  ['Esporte','modalidade esportiva','loose'],
+  ['Minha sogra é…','adjetivo que completa a frase "minha sogra é..."','strict'],
+  ['Cantor ou banda','cantor, cantora ou banda','name'],
+  ['Time de futebol','clube ou seleção de futebol','proper'],
+  ['Bebida','bebida','loose'],
+  ['Instrumento musical','instrumento musical','strict'],
+  ['Flor ou planta','flor, planta ou árvore','strict'],
+  ['Verbo','verbo da língua portuguesa','loose']
 ];
 const LETTERS='ABCDEFGHIJLMNOPQRSTUVXZ'.split('');
 const ROUNDS=10,SECS=45,NTH=7,MAXP=4,THEME_MS=4700,LETTER_MS=3500;
@@ -523,8 +526,99 @@ const S={name:store.get('name',''),muted:store.get('muted',false),tier:store.get
 
 /* recursos do Claude: sala ao vivo e juiz */
 const CL=window.claude;
+const IN_CLAUDE=!!(CL&&CL.use);
 const useCap=n=>{try{return CL&&CL.use?Promise.resolve(CL.use(n)).catch(()=>null):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
 const roomP=useCap('room'), sampleP=useCap('sample');
+
+/* ===== fora do Claude (GitHub Pages etc.): sala direto entre os navegadores via PeerJS ===== */
+const PEER_URL='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+function loadScript(src){return new Promise((res,rej)=>{if(window.Peer)return res();const s=document.createElement('script');s.src=src;s.onload=()=>res();s.onerror=()=>rej({code:'load'});document.head.appendChild(s)})}
+function mergePres(o,patch){for(const k of Object.keys(patch||{})){if(patch[k]===null)delete o[k];else o[k]=patch[k]}return o}
+/* Imita a API de sala do Claude (presence / onPeers / leave). Quem cria a sala é o centro: recebe a presença de cada um e repassa a lista para todos. */
+async function p2pJoin(code,create){
+  await loadScript(PEER_URL);
+  const hostId='stopnow-'+code.toLowerCase();
+  return new Promise((resolve,reject)=>{
+    let peer;
+    try{peer=create?new window.Peer(hostId,{debug:0}):new window.Peer({debug:0})}catch(e){reject({code:'error'});return}
+    let done=false,closed=false,myId=null,hostConn=null,bt=null,prev=new Set();
+    const pres={},mine={},conns=new Map(),fns=new Set();
+    const fail=c=>{if(done)return;done=true;clearTimeout(timer);try{peer.destroy()}catch(e){}reject({code:c})};
+    const timer=setTimeout(()=>fail(create?'error':'not_found'),15000);
+    const list=()=>Object.keys(pres).map(id=>({peer:id,presence:pres[id]||{},isMe:id===myId,sameTab:id===myId,kind:'viewer',guest:false}));
+    function emit(){const peers=list(),cur=new Set(peers.map(p=>p.peer));
+      const ch={peers,joined:peers.filter(p=>!prev.has(p.peer)),left:[...prev].filter(id=>!cur.has(id)).map(id=>({peer:id,presence:{},isMe:false,sameTab:false,kind:'viewer'})),updated:[]};
+      prev=cur;fns.forEach(fn=>{try{fn(ch)}catch(e){console.error(e)}})}
+    function broadcast(){if(bt)return;bt=setTimeout(()=>{bt=null;const r=Object.keys(pres).map(id=>[id,pres[id]]);for(const c of conns.values())if(c.open)try{c.send({t:'s',r})}catch(e){}emit()},40)}
+    const api={
+      onPeers(fn){fns.add(fn);setTimeout(()=>{if(fns.has(fn))fn({peers:list(),joined:list(),left:[],updated:[]})},0);return()=>fns.delete(fn)},
+      presence(patch){mergePres(mine,patch);if(create){if(myId){pres[myId]=JSON.parse(JSON.stringify(mine));broadcast()}}else if(hostConn&&hostConn.open){try{hostConn.send({t:'p',d:patch})}catch(e){}}return Promise.resolve()},
+      leave(){closed=true;try{peer.destroy()}catch(e){}return Promise.resolve()}
+    };
+    peer.on('disconnected',()=>{if(!closed&&done)try{peer.reconnect()}catch(e){}});
+    if(create){
+      peer.on('open',id=>{myId=id;pres[myId]=JSON.parse(JSON.stringify(mine));done=true;clearTimeout(timer);resolve(api);broadcast()});
+      peer.on('connection',conn=>{
+        conn.on('open',()=>{if(conns.size>=8){conn.close();return}conns.set(conn.peer,conn);pres[conn.peer]=pres[conn.peer]||{};broadcast()});
+        conn.on('data',m=>{if(m&&m.t==='p'&&m.d&&typeof m.d==='object'){pres[conn.peer]=mergePres({...(pres[conn.peer]||{})},m.d);broadcast()}});
+        const drop=()=>{conns.delete(conn.peer);if(pres[conn.peer]){delete pres[conn.peer];broadcast()}};
+        conn.on('close',drop);conn.on('error',drop);
+      });
+      peer.on('error',e=>{if(!done)fail(e&&e.type==='unavailable-id'?'taken':'error')});
+    }else{
+      peer.on('open',id=>{
+        myId=id;hostConn=peer.connect(hostId,{reliable:true,serialization:'json'});
+        hostConn.on('open',()=>{done=true;clearTimeout(timer);try{hostConn.send({t:'p',d:mine})}catch(e){}resolve(api)});
+        hostConn.on('data',m=>{if(m&&m.t==='s'&&Array.isArray(m.r)){for(const k of Object.keys(pres))delete pres[k];for(const it of m.r)if(Array.isArray(it)&&typeof it[0]==='string')pres[it[0]]=it[1]&&typeof it[1]==='object'?it[1]:{};emit()}});
+        hostConn.on('close',()=>{if(closed)return;for(const k of Object.keys(pres))if(k!==myId)delete pres[k];emit()});
+        hostConn.on('error',()=>{});
+      });
+      peer.on('error',e=>{if(!done)fail(e&&e.type==='peer-unavailable'?'not_found':'error')});
+    }
+  });
+}
+
+/* ===== fora do Claude: juiz-dicionário (lista pública de ~320 mil palavras do português do Brasil) ===== */
+const DICT_URL='https://cdn.jsdelivr.net/gh/pythonprobr/palavras@master/palavras.txt';
+const low=s=>String(s).toLocaleLowerCase('pt-BR');
+const plain=s=>low(s).normalize('NFD').replace(/[̀-ͯ]/g,'');
+let dictP=null;
+function loadDict(){
+  if(IN_CLAUDE)return Promise.resolve(null);
+  if(!dictP)dictP=fetch(DICT_URL).then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(buildDict).catch(e=>{console.warn('dicionário',e);dictP=null;return null});
+  return dictP;
+}
+function buildDict(t){
+  const exact=new Set(),byPlain=new Map(),byLetter=new Map();
+  for(const w of t.split(/\r?\n/)){
+    if(w.length<2||/[.\d]/.test(w))continue;
+    exact.add(low(w));const p=plain(w);const f=byPlain.get(p);
+    if(f===undefined){byPlain.set(p,w);const k=p[0];let a=byLetter.get(k);if(!a)byLetter.set(k,a=[]);a.push(p)}
+    else if(/^\p{Lu}/u.test(f)&&!/^\p{Lu}/u.test(w))byPlain.set(p,w);
+  }
+  return{exact,byPlain,byLetter};
+}
+function lev(a,b,max){const m=a.length,n=b.length;if(Math.abs(m-n)>max)return max+1;let prev=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){const cur=[i];let lo=i;for(let j=1;j<=n;j++){cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));if(cur[j]<lo)lo=cur[j]}if(lo>max)return max+1;prev=cur}return prev[n]}
+function nearest(D,p,max){const pool=D.byLetter.get(p[0])||[];let best=null,bd=max+1;
+  for(const c of pool){if(Math.abs(c.length-p.length)>max)continue;const d=lev(p,c,Math.min(max,bd));if(d<bd&&!/^\p{Lu}/u.test(D.byPlain.get(c))){bd=d;best=c;if(d===1&&max===1)break}}
+  return best}
+function dictJudge(D,answer,mode){
+  if(mode==='name')return{s:'n',c:''};
+  const toks=answer.split(' ');let fixed=false,unknown=false;
+  const out=toks.map(tok=>{
+    const core=tok.replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'');if(core.length<2)return tok;
+    if(D.exact.has(low(core)))return tok;
+    const p=plain(core);let f=D.byPlain.get(p);
+    if(!f&&(mode==='strict'||mode==='loose')&&p.length>=3){const near=nearest(D,p,mode==='strict'&&p.length>=6?2:1);if(near)f=D.byPlain.get(near)}
+    if(!f){unknown=true;return tok}
+    fixed=true;const g=/^\p{Lu}/u.test(core)?f.charAt(0).toLocaleUpperCase('pt-BR')+f.slice(1):f;
+    return tok.replace(core,g);
+  });
+  if(fixed)return{s:'e',c:clean(out.join(' '))};
+  if(unknown)return{s:mode==='strict'?'i':'n',c:''};
+  return{s:'o',c:''};
+}
 
 /* sons */
 const sfx=(()=>{let ac;const ctx=()=>{if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume().catch(()=>{});return ac};
@@ -551,6 +645,12 @@ const validLetter=(a,L)=>{const n=norm(a);return n.length>=2&&n[0]===L};
 const nick=$('#nick');nick.value=S.name;
 nick.addEventListener('input',()=>{S.name=clean(nick.value).slice(0,14);store.set('name',S.name)});
 $('#tList').innerHTML=THEMES.map(t=>`<span class="tchip">${esc(t[0])}</span>`).join('');
+if(!IN_CLAUDE){
+  $('#tier').hidden=true;
+  $('#tierHint').textContent='Fora do Claude, o juiz é um dicionário com 320 mil palavras: ele confere se a palavra existe e se está escrita certa. Se a resposta combina com o tema, quem criou a sala confere tocando na resposta.';
+  $('#stepJudge').innerHTML='<b>Correção.</b> O juiz confere no dicionário se a palavra existe e se está escrita em português correto. Quem criou a sala pode corrigir qualquer resposta com um toque.';
+  $('#lHow').innerHTML='Para seu amigo entrar: mande o link desta página e o código. Ele abre o jogo, toca em <b>Entrar numa sala</b> e digita o código.';
+}
 $$('#tier button').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.v===S.tier));b.onclick=()=>{S.tier=b.dataset.v;store.set('tier',S.tier);$$('#tier button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))}});
 (()=>{const h=$('#hero');const ls='ADEDONHASTOPLETRAZ';for(let i=0;i<13;i++){const s=document.createElement('span');s.className='fl';s.setAttribute('aria-hidden','true');s.textContent=ls[i%ls.length];s.style.cssText=`left:${(i*37)%92}%;top:${(i*53)%86}%;--z:${28+(i*17)%54}px;--r:${-20+(i*29)%40}deg;--d:${4+(i%5)}s;animation-delay:-${i*.7}s`;h.prepend(s)}})();
 function homeMsg(t){const m=$('#homeMsg');m.textContent=t||'';m.hidden=!t}
@@ -572,11 +672,24 @@ function resetToHome(){hostClear();stopTimer();if(S.judgeAbort)S.judgeAbort.abor
 /* sala online: tudo vai pela presença de cada jogador (nome, progresso, respostas; o anfitrião também leva o estado do jogo) */
 async function enterRoom(code,create){
   homeMsg(create?'Criando a sala…':'Procurando a sala…');homeBusy(true);
-  const room=await roomP;
-  if(!room){homeBusy(false);homeMsg('As salas online só funcionam com o jogo aberto no Claude, com a sua conta conectada. Dá para treinar sozinho enquanto isso.');return}
   let nr;
-  try{nr=await room.join('stopnow-'+code.toLowerCase())}
-  catch(e){homeBusy(false);homeMsg(e&&e.code==='not_permitted'?'Sua conta não pode usar salas neste jogo. Peça para quem compartilhou o jogo te dar acesso.':'Não deu para abrir a sala agora. Tente de novo em instantes.');return}
+  if(IN_CLAUDE){
+    const room=await roomP;
+    if(!room){homeBusy(false);homeMsg('As salas online precisam da sua conta do Claude conectada. Entre no Claude e abra o jogo de novo, ou treine sozinho enquanto isso.');return}
+    try{nr=await room.join('stopnow-'+code.toLowerCase())}
+    catch(e){homeBusy(false);homeMsg(e&&e.code==='not_permitted'?'Sua conta não pode usar salas neste jogo. Peça para quem compartilhou o jogo te dar acesso.':'Não deu para abrir a sala agora. Tente de novo em instantes.');return}
+  }else{
+    for(let tries=0;;tries++){
+      try{nr=await p2pJoin(code,create);break}
+      catch(e){
+        const c=e&&e.code;
+        if(create&&c==='taken'&&tries<3){code=rid(5,'ABCDEFGHJKMNPQRSTUVWXYZ23456789');continue}
+        homeBusy(false);
+        homeMsg(c==='not_found'?`Não encontrei a sala ${code}. Confira o código com seu amigo e se ele ainda está com a sala aberta.`:c==='load'?'Não consegui carregar o sistema de salas. Confira sua internet e tente de novo.':'Não deu para conectar na sala agora. Confira sua internet e tente de novo em instantes.');
+        return;
+      }
+    }
+  }
   homeBusy(false);homeMsg('');
   Object.assign(S,{mode:'room',room:nr,code,isHost:create,me:null,hostPeer:null,peers:[],G:create?newGame():null,seq:-1,gid:null,anim:''});
   S.offPeers=nr.onPeers(onPeers,onRoomErr);
@@ -705,13 +818,16 @@ async function judgeAnswers(G,ans){
     ver[p]=ans[p].map((a,i)=>{
       if(!a)return['v',''];
       if(!validLetter(a,G.L))return['l',''];
-      const key=i+'|'+norm(a);
-      if(!idx.has(key)){idx.set(key,String(items.length));items.push({id:String(items.length),tema:THEMES[G.th[i]][0],dica:THEMES[G.th[i]][1],resposta:a})}
+      const key=i+'|'+a.toLocaleLowerCase('pt-BR');
+      if(!idx.has(key)){idx.set(key,String(items.length));items.push({id:String(items.length),tema:THEMES[G.th[i]][0],dica:THEMES[G.th[i]][1],modo:THEMES[G.th[i]][2],resposta:a})}
       return['?','',idx.get(key)];
     });
   }
-  let out=null;
-  if(items.length&&!S.judgeOff){
+  let out=null,how='ai';
+  if(items.length&&!IN_CLAUDE){
+    const D=await Promise.race([loadDict(),sleep(10000).then(()=>null)]);
+    if(D){out={};for(const it of items)out[it.id]=dictJudge(D,it.resposta,it.modo);how='dict'}
+  }else if(items.length&&!S.judgeOff){
     const sample=await sampleP;
     if(sample){
       S.judgeAbort=new AbortController();
@@ -727,10 +843,11 @@ async function judgeAnswers(G,ans){
     }else S.judgeOff=true;
   }
   for(const p of G.pl)ver[p]=ver[p].map(([s,c,k])=>s!=='?'?[s,c]:out&&out[k]?[out[k].s,out[k].s==='e'?out[k].c:'']:['n','']);
-  return{ver,mode:!items.length||out?'ai':'manual'};
+  return{ver,mode:!items.length?(IN_CLAUDE?'ai':'dict'):out?how:'manual'};
 }
 function looseJSON(t){t=String(t||'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;try{return JSON.parse(t.slice(a,b+1))}catch(e){return null}}
 async function warmJudge(){
+  if(!IN_CLAUDE){loadDict();return}
   if(S.warm)return;S.warm=true;
   const s=await sampleP;if(!s){S.judgeOff=true;S.warm=false;return}
   try{await s('Responda apenas com a palavra: ok',{modelTier:'quick'});S.judgeOff=false}
@@ -883,7 +1000,7 @@ function showSplash(by,key){
 function judgeCard(key){
   const g=S.G;if(!g||g.ph!=='judge'||g.gid+':'+g.rd!==key)return;
   $('#ovStop').hidden=true;$('#ovJudge').hidden=false;$('#jSkip').hidden=true;
-  $('#jT').textContent=S.isHost&&S.judgeOff?'Somando os pontos…':'O juiz Claude está corrigindo…';
+  $('#jT').textContent=!IN_CLAUDE?'Conferindo no dicionário…':S.isHost&&S.judgeOff?'Somando os pontos…':'O juiz Claude está corrigindo…';
   if(S.isHost){clearTimeout(S.skipT);S.skipT=setTimeout(()=>{if(S.judgeAbort&&!$('#ovJudge').hidden)$('#jSkip').hidden=false},15000)}
 }
 $('#jSkip').onclick=()=>{if(S.judgeAbort)S.judgeAbort.abort()};
@@ -905,7 +1022,8 @@ function showResult(g){
   if(first||$('#result').hidden)show('result');
   const pl=g.pl,n=pl.length,res=g.res||{};
   $('#rTitle').textContent=`Rodada ${g.rd} de ${ROUNDS}`;$('#rLetter').textContent=g.L;
-  $('#rNote').textContent=(g.mode==='ai'?'Corrigido pelo juiz Claude.':'O juiz Claude não respondeu desta vez, então respostas com a letra certa contam como certas.')+(S.isHost?(g.mode==='ai'?' Discorda? Toque numa resposta para mudar a correção.':' Toque numa resposta para marcar erro, inventada ou fora do tema.'):'');
+  const notes={ai:'Corrigido pelo juiz Claude.',dict:'Corrigido pelo dicionário: ele confere se a palavra existe e se a grafia está certa. Nomes próprios que ele não conhece ficam como "não verificada", e se a resposta combina com o tema fica por conta de vocês.',manual:'O juiz não respondeu desta vez, então respostas com a letra certa contam como certas.'};
+  $('#rNote').textContent=(notes[g.mode]||notes.manual)+(S.isHost?(g.mode==='ai'?' Discorda? Toque numa resposta para mudar a correção.':' Toque numa resposta para marcar erro, inventada ou fora do tema.'):'');
   let h=`<div class="rgrid${first&&!RM?' anim':''}" style="--n:${n}"><div class="rc rh th">Tema</div>`;
   h+=pl.map(p=>`<div class="rc rh"><span class="dot" style="background:var(--p${pIdx(p)})"></span>${esc(nm(p))}</div>`).join('');
   for(let i=0;i<NTH;i++){
